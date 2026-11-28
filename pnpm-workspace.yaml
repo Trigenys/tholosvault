@@ -1,0 +1,3 @@
+# Espace pnpm : apps et paquets front (docs/produit/stack.md §6).
+packages:
+  - apps/desktop
