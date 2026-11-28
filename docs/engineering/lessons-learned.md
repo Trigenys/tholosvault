@@ -200,6 +200,25 @@ résolution, prévention vérifiable, leçon généralisée. À consulter avant 
 - **Leçon** : ce qui part vers un service externe se relit tel que le service l'a stocké, pas tel qu'on
   l'a envoyé. Toute couche d'outillage peut réécrire un contenu publié.
 
+### I-010 — Un plugin rétrograde silencieusement le framework par conflit de bibliothèque native (near miss, 2026-11-28)
+- **Contexte** : routine quotidienne, app desktop. L'ajout de `tauri-plugin-dialog = "2"` à la crate
+  `vault-desktop` a compilé et tous les tests passaient, mais `Cargo.lock` montrait `tauri` passé de
+  2.13.0 à 2.12.7 et toute la pile GTK de 0.19 à 0.18. Détecté avant la PR, par comparaison des couples
+  nom/version du verrou avec la branche de base.
+- **Cause racine** : la fonctionnalité par défaut `gtk3` du plugin active `rfd` → gtk 0.18 ; `gtk-sys`
+  déclare `links = "gtk-3"`, deux versions ne peuvent pas coexister, et le résolveur de cargo choisit
+  la plus haute version de `tauri` compatible avec les deux, sans avertissement (la contrainte `"2"`
+  l'autorise). Classification : dépendance transitive, défaut de contrôle du verrou.
+- **Résolution** : `tauri-plugin-dialog = { version = "2.8", default-features = false,
+  features = ["xdg-portal"] }` (portail XDG sous Linux, dialogues natifs ailleurs) ; verrou redevenu
+  purement additif ; champ « chemin » de repli quand aucun portail n'est disponible.
+- **Prévention vérifiable** : à chaque PR qui touche `Cargo.lock`, comparer les couples nom/version
+  avec la base ; toute version retirée doit être expliquée dans la PR (aucune pour un simple ajout).
+  Pour une dépendance à bibliothèque native (`links`), vérifier les fonctionnalités par défaut avant
+  de l'ajouter.
+- **Leçon** : « ça compile et les tests passent » ne dit rien des versions retenues ; le verrou est un
+  livrable à relire comme le code.
+
 ## Réfutations consignées par le banc
 
 ### B-001 — H5 : coût de construction de la parité (2026-11-16)
