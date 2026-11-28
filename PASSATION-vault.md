@@ -671,3 +671,39 @@
 - Prochain chantier conseillé : après fusion de #24–#30, route `/v1/archives/{a}/diff/{b}` dans
   `vault-api` et H6 mesurée à travers `vault_core::diff` ; puis ADR « fichier delta » (produire et
   appliquer) avant tout code ; `pack` en flux ouvre aussi `tholos pack -` (entrée standard).
+
+## 2026-11-28 15:12 — Routine quotidienne : release (versionnage), app desktop (squelette, bibliothèque)
+
+- Base : `main` fb3bbc1 (#24 à #31 fusionnées). Aucune PR ouverte au départ ; aucun tag ni release.
+  Mission recentrée : première release et app desktop minimale, rien d'autre (pas de CLI ni de cœur).
+- Quatre PR ; ordre de fusion : #32 et #33 indépendantes, #34 après #33 (empilée), celle-ci libre :
+  - #32 https://github.com/Trigenys/tholosvault/pull/32 — `ci/release-please` : workflow Release
+    appelant `reusable-release.yml` d'AppFactory (épinglé `52e1862`), mode manifeste, tag `v0.1.0`,
+    changelog en français ; `docs/engineering/releases.md` (convention Conventional Commits en
+    français, procédure). Commit `ci:` avec `Release-As: 0.1.0`.
+  - #33 https://github.com/Trigenys/tholosvault/pull/33 — `feat/desktop-squelette` : `apps/desktop`
+    depuis `create-tauri-app` (Tauri 2.13, React 19, pnpm), crate `vault-desktop` dans le workspace,
+    commande `app_info`, tests par IPC simulé avec les vraies capacités ; surface et job CI `desktop`
+    (Linux, Windows), le job `rust` exclut `vault-desktop`.
+  - #34 https://github.com/Trigenys/tholosvault/pull/34 — `feat/desktop-bibliotheque` : Bibliothèque
+    (persistée, recherche, tri, statut), Ouvrir (sélecteur système ou chemin), Détail · Contenu
+    (bilan, racine, arborescence) ; 6 commandes testées sur archives réelles.
+- Preuves : dépendances Tauri (webkit2gtk) installées dans l'environnement. Sur #34 : fmt OK, clippy
+  `-D warnings` 0 (workspace complet), 190 tests Rust verts, 11 tests front verts, build front OK ;
+  app réelle lancée sous Xvfb (bibliothèque, détail, ajout par chemin). Sélecteur natif non vérifiable
+  sans bureau. Bench : non concerné, aucun seuil touché.
+- Quasi-incidents : `tauri-plugin-dialog` rétrogradait `tauri` 2.13 → 2.12.7 (conflit gtk), corrigé,
+  leçon I-010 ; pied de page d'attribution ajouté par l'outil aux corps de #32, #33, #34, retiré puis
+  relu (prévention I-009).
+- Release : étape 1/4 faite (#32). Restent : (2) binaires `tholos` Linux x86_64, Windows x86_64,
+  macOS arm64 en job du workflow Release sur `release_created` / `release_sha` (cargo-dist vs matrice
+  maison à trancher) ; (3) SHA-256, notes, installation dans README et `docs/` ; (4) binaire desktop.
+  À faire par le mainteneur : cocher « Allow GitHub Actions to create and approve pull requests »,
+  fusionner #32, puis fusionner la PR « chore(main): release 0.1.0 » ouverte par Release Please
+  (crée `v0.1.0`). Aucun tag créé par la routine.
+- Desktop : faits — coquille, Bibliothèque, Ouvrir, Détail · Contenu. Restent — Vérifier (rapide /
+  complète, par morceau), Créer (assistant), Réparer (parité locale), Monter / Démonter, Paramètres,
+  Journal / Diagnostics, Onboarding pilote ; icônes définitives.
+- Convention : à partir de #32, messages de commit préfixés (`feat:`, `fix:`, `ci:`…), en français.
+- Prochain livrable conseillé : release étape 2 (binaires CLI dans la release) ; desktop étape 3
+  « Vérifier » (`Archive::verify_quick` / `verify`, onglet Intégrité, résultat par morceau).

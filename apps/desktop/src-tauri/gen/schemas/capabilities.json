@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Droits de la fenêtre principale : noyau Tauri et sélecteur de fichiers (ouverture seule).","local":true,"windows":["main"],"permissions":["core:default","dialog:allow-open"]}}
