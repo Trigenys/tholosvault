@@ -22,14 +22,15 @@ non produite, ou produite non déclarée).
 
 ## Profils
 
-| Profil | code | binaire | petits fichiers | base doublons | parité | graines | niveau 19 / LDM |
-|---|---|---|---|---|---|---|---|
-| `ci` | 16 MiB | 16 MiB | 2 000 / 20 000 | 32 MiB × {0,10,20,40} % | 32 MiB | 8 | non |
-| `full` | 256 MiB | 256 MiB | 10 000 / 100 000 | 128 MiB × idem | 256 MiB | 100 | oui |
+| Profil | code | binaire | petits fichiers | base doublons | parité | graines | niveau 19 / LDM | versions (H6) |
+|---|---|---|---|---|---|---|---|---|
+| `ci` | 16 MiB | 16 MiB | 2 000 / 20 000 | 32 MiB × {0,10,20,40} % | 32 MiB | 8 | non | 32 MiB |
+| `full` | 256 MiB | 256 MiB | 10 000 / 100 000 | 128 MiB × idem | 256 MiB | 100 | oui | 256 MiB |
 
 Le corpus est tiré d'un PRNG xorshift à graine fixe par catégorie : code (texte source synthétique),
 binaire (lignes de 32 octets faiblement corrélées), petits fichiers, doublons (copies exactes et copies
-éditées à taux contrôlé), parité (aléatoire). Chaque corpus porte un digest BLAKE3 dans le rapport ; deux
+éditées à taux contrôlé), parité (aléatoire), versions (`delta-v1`, puis `delta-v2` : un fichier sur
+dix édité, un sur vingt supprimé, fichiers ajoutés). Chaque corpus porte un digest BLAKE3 dans le rapport ; deux
 exécutions au même commit produisent le même digest.
 
 ## Thèses et métriques
@@ -41,7 +42,7 @@ exécutions au même commit produisent le même digest.
 | H3 montage et accès aléatoire | mesurée | `h3.metadata_plaintext` = 1 ; `h3.open_scaling` ≤ 20× (10× plus de fichiers) ; `h3.find_p99_over_blake3_mib` ≤ 0,05 ; `h3.chunks_per_read4k.max` ≤ 2 |
 | H4 le cœur d'un montage lit à la vitesse du décodeur ; à travers le noyau, débit borné par la latence par requête (reformulée, ADR-0004) | mesurée | `h4.core_read_ratio` ≥ 0,9 (cœur `vault-mount` en requêtes de 128 KiB ÷ lecture directe 1 MiB ; 0,99 sous Linux, 0,8966 sur `windows-latest` : non bloquante sous Windows jusqu'à trois exécutions de référence, voir [ADR-0007](../docs/adr/0007-mesure-h4-windows.md)) ; avec pilote (`requires: mount`) : `h4.mount_content_ok` = 1, `h4.mount_read_ratio` ≥ 0,7 (0,18 mesuré en CI, non bloquante : plancher de latence FUSE par requête, voir [ADR-0004](../docs/adr/0004-debit-lecture-montage-fuse.md) ; informatives : `h4.mount_read_ratio_code`, `h4.mount_read_ratio_binary`, `h4.mount_decode_ratio`, `h4.mount_req_kib`), `h4.core_concurrent_decode_ratio` ≤ 1,05 (vol unique), `h4.mount_open_p99_over_blake3_mib` ≤ 1 (0,69 sous FUSE ; 0,90 sur `windows-latest` mais 1,0 à 4,8 sur un poste de développement : non bloquante sous Windows jusqu'à trois exécutions de référence, même ADR) |
 | H5 parité Reed-Solomon | mesurée | `h5.repair_rate.*` = 1 (4 scénarios) ; `h5.build_vs_blake3` ≤ 3× (1,8–2,1× à ≥ 4 fils, 3,8× mono-fil ; BLAKE3 du même volume, voir [ADR-0003](../docs/adr/0003-cout-construction-parite.md)) |
-| H6 delta entre archives | non mesurée | prérequis : commande delta |
+| H6 delta entre archives | mesurée | `h6.delta_exact` = 1 (delta lu dans les tables = morceaux nouveaux du contenu) ; `h6.unchanged_new_bytes` = 0 ; `h6.edit_delta_kib` ≤ 512 KiB par édition ; seuils a priori **non bloquants** jusqu'à trois exécutions CI ([ADR-0009](../docs/adr/0009-mesure-h6-delta.md)) ; informatives : `h6.transfer_over_file_level`, `h6.transfer_pct`, `h6.changed_pct` |
 | H7 dictionnaire zstd | non mesurée | prérequis : dictionnaire dans le format |
 | H8 décodage vs disque | non mesurée | prérequis : hôte et disque de référence |
 | H9 téléchargement conscient du format | mesurée | `h9.corrupt_chunk_cost` ≤ 1 morceau, `h9.resume_rebytes` = 0, `h9.root_mismatch_rejected` = 1 ; `h9.aggregate_throughput_ratio` ≥ 0,9 × `curl` parallèle (non bloquant, ADR-0006, requiert `curl`) |

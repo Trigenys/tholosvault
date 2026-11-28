@@ -33,9 +33,16 @@ pub struct Profile {
     /// Taille du contenu binaire de l'archive téléchargée par H9.
     #[serde(default = "default_fetch_bytes")]
     pub fetch_bytes: u64,
+    /// Taille logique de la version 1 du corpus de H6 (delta entre versions).
+    #[serde(default = "default_delta_bytes")]
+    pub delta_bytes: u64,
 }
 
 fn default_fetch_bytes() -> u64 {
+    32 * 1024 * 1024
+}
+
+fn default_delta_bytes() -> u64 {
     32 * 1024 * 1024
 }
 
@@ -547,13 +554,52 @@ mod tests {
         let cfg = shipped();
         let env = Environment::default();
         let mut produced = BTreeMap::new();
-        produced.insert("H6".to_string(), vec![Measured::scalar("h6.inconnue", 1.0)]);
+        // H7 reste non mesurée (H6 l'est depuis ADR-0009) : thèse sans métrique déclarée.
+        produced.insert("H7".to_string(), vec![Measured::scalar("h7.inconnue", 1.0)]);
         assert!(evaluate(&cfg, "ci", &produced, &[], &env).is_err());
         assert!(evaluate(&cfg, "ci", &BTreeMap::new(), &[], &env).is_err());
-        let only = ["H6".to_string()];
+        let only = ["H7".to_string()];
         let ok = evaluate(&cfg, "ci", &BTreeMap::new(), &only, &env).unwrap();
         assert_eq!(ok.len(), 1);
         assert_eq!(ok[0].verdict, "n/a");
+    }
+
+    /// ADR-0009 : les seuils de H6 sont rapportés mais ne bloquent pas tant
+    /// que trois exécutions de référence n'ont pas eu lieu en CI.
+    #[test]
+    fn h6_thresholds_are_reported_but_not_blocking() {
+        let cfg = shipped();
+        let h6 = &cfg.theses["H6"];
+        let with_threshold: Vec<_> = h6
+            .metrics
+            .iter()
+            .filter(|(_, m)| m.threshold.is_some())
+            .collect();
+        assert_eq!(with_threshold.len(), 3);
+        for (id, m) in &with_threshold {
+            assert!(!m.blocking, "{id} bloquante avant trois exécutions CI");
+            assert_eq!(
+                m.adr.as_deref(),
+                Some("docs/adr/0009-mesure-h6-delta.md"),
+                "{id}"
+            );
+        }
+        let mut produced = BTreeMap::new();
+        produced.insert(
+            "H6".to_string(),
+            vec![
+                Measured::scalar("h6.delta_exact", 0.0),
+                Measured::scalar("h6.unchanged_new_bytes", 0.0),
+                Measured::scalar("h6.edit_delta_kib", 20.0),
+                Measured::scalar("h6.transfer_over_file_level", 0.6),
+                Measured::scalar("h6.transfer_pct", 10.0),
+                Measured::scalar("h6.changed_pct", 13.0),
+            ],
+        );
+        let only = ["H6".to_string()];
+        let out = evaluate(&cfg, "ci", &produced, &only, &Environment::default()).unwrap();
+        assert_eq!(out[0].verdict, "refuted", "delta inexact visible");
+        assert!(blocking_failures(&out).is_empty(), "mais non bloquant");
     }
 
     fn with_mount() -> Environment {

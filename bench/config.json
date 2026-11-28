@@ -12,7 +12,8 @@
       "level19": false,
       "ldm_baseline": false,
       "lookup_samples": 20000,
-      "fetch_bytes": 33554432
+      "fetch_bytes": 33554432,
+      "delta_bytes": 33554432
     },
     "full": {
       "code_bytes": 268435456,
@@ -25,7 +26,8 @@
       "level19": true,
       "ldm_baseline": true,
       "lookup_samples": 200000,
-      "fetch_bytes": 268435456
+      "fetch_bytes": 268435456,
+      "delta_bytes": 268435456
     }
   },
   "theses": {
@@ -169,9 +171,51 @@
     },
     "H6": {
       "title": "Le delta entre deux archives tient dans les morceaux nouveaux",
-      "status": "not_measured",
-      "reason": "pas de commande delta",
-      "prerequisite": "chantier delta (vault-core)"
+      "status": "measured",
+      "metrics": {
+        "h6.delta_exact": {
+          "unit": "bool",
+          "threshold": {
+            "op": "==",
+            "value": 1
+          },
+          "blocking": false,
+          "adr": "docs/adr/0009-mesure-h6-delta.md",
+          "source": "morceaux de v2 absents de v1 d'après les seules tables des deux archives = vérité de terrain recalculée depuis le contenu du corpus"
+        },
+        "h6.unchanged_new_bytes": {
+          "unit": "B",
+          "threshold": {
+            "op": "==",
+            "value": 0
+          },
+          "blocking": false,
+          "adr": "docs/adr/0009-mesure-h6-delta.md",
+          "source": "octets clairs de morceaux nouveaux venant de fichiers inchangés entre v1 et v2"
+        },
+        "h6.edit_delta_kib": {
+          "unit": "KiB",
+          "threshold": {
+            "op": "<=",
+            "value": 512
+          },
+          "blocking": false,
+          "adr": "docs/adr/0009-mesure-h6-delta.md",
+          "source": "octets clairs de morceaux nouveaux des fichiers édités ÷ nombre d'éditions (borne a priori : 2 morceaux maximaux de 256 KiB)"
+        },
+        "h6.transfer_over_file_level": {
+          "unit": "ratio",
+          "source": "(morceaux nouveaux compressés + en-tête, tables et trailers de v2) ÷ morceaux compressés de tous les fichiers édités ou ajoutés (delta par fichier)"
+        },
+        "h6.transfer_pct": {
+          "unit": "%",
+          "source": "octets à transférer pour passer de v1 à v2 ÷ taille de l'archive v2"
+        },
+        "h6.changed_pct": {
+          "unit": "%",
+          "source": "taille logique des fichiers édités ou ajoutés ÷ taille logique de v2 (contexte du corpus)"
+        }
+      }
     },
     "H7": {
       "title": "Un dictionnaire zstd partagé gagne sur les petits fichiers",
