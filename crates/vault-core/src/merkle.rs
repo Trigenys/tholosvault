@@ -4,6 +4,8 @@
 //! 0x02 feuille de fichier (dans la racine d'archive). Un nœud impair est promu
 //! tel quel au niveau supérieur. Une feuille seule est sa propre racine.
 
+use std::io::{self, Read};
+
 /// Hachage BLAKE3 de 32 octets.
 pub type Hash = [u8; 32];
 
@@ -59,9 +61,111 @@ pub fn to_hex(h: &Hash) -> String {
     s
 }
 
+/// Vrai si `source` contient exactement la suite de morceaux `expected`
+/// (longueur claire, identifiant), et rien après. La lecture s'arrête au
+/// premier morceau différent ; la mémoire est bornée par le plus grand morceau
+/// attendu. Aucun découpage n'est refait : les frontières sont celles de
+/// l'archive, ce qui rend la comparaison indépendante des paramètres CDC.
+pub fn stream_matches<R, I>(mut source: R, expected: I) -> io::Result<bool>
+where
+    R: Read,
+    I: IntoIterator<Item = (u32, Hash)>,
+{
+    let mut buf = Vec::new();
+    for (len, id) in expected {
+        buf.resize(len as usize, 0);
+        match source.read_exact(&mut buf) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(false),
+            Err(e) => return Err(e),
+        }
+        if chunk_id(&buf) != id {
+            return Ok(false);
+        }
+    }
+    let mut one = [0u8; 1];
+    loop {
+        match source.read(&mut one) {
+            Ok(0) => return Ok(true),
+            Ok(_) => return Ok(false),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Vrai si `source` a exactement le contenu du fichier d'indice `file` de
+/// l'archive, comparé morceau par morceau aux empreintes des tables : rien
+/// n'est décompressé. Sert à ne pas réécrire un fichier déjà à jour
+/// (extraction relancée, synchronisation). Indice hors table : `false`.
+pub fn file_content_matches<R: Read>(
+    ar: &crate::reader::Archive,
+    file: usize,
+    source: R,
+) -> io::Result<bool> {
+    let Some(f) = ar.files().get(file) else {
+        return Ok(false);
+    };
+    let chunks = ar.chunks();
+    let mut expected = Vec::with_capacity(f.chunks.len());
+    for &i in &f.chunks {
+        let Some(c) = chunks.get(i as usize) else {
+            return Ok(false);
+        };
+        expected.push((c.len, c.hash));
+    }
+    stream_matches(source, expected)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pieces(parts: &[&[u8]]) -> Vec<(u32, Hash)> {
+        parts
+            .iter()
+            .map(|p| (p.len() as u32, chunk_id(p)))
+            .collect()
+    }
+
+    #[test]
+    fn stream_matches_exact_content_only() {
+        let exp = pieces(&[b"abc", b"defg", b""]);
+        assert!(stream_matches(&b"abcdefg"[..], exp.clone()).unwrap());
+        assert!(
+            !stream_matches(&b"abcdefgh"[..], exp.clone()).unwrap(),
+            "octet en trop"
+        );
+        assert!(
+            !stream_matches(&b"abcdef"[..], exp.clone()).unwrap(),
+            "tronqué"
+        );
+        assert!(
+            !stream_matches(&b"abcdefG"[..], exp.clone()).unwrap(),
+            "modifié"
+        );
+        assert!(
+            !stream_matches(&b"abdcefg"[..], exp).unwrap(),
+            "même octets, autre ordre"
+        );
+        assert!(
+            stream_matches(&b""[..], Vec::new()).unwrap(),
+            "fichier vide"
+        );
+        assert!(!stream_matches(&b"x"[..], Vec::new()).unwrap());
+    }
+
+    #[test]
+    fn stream_matches_reports_read_errors() {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::new(io::ErrorKind::PermissionDenied, "refusé"))
+            }
+        }
+        let err = stream_matches(Broken, pieces(&[b"a"])).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    }
 
     #[test]
     fn single_leaf_is_root() {
