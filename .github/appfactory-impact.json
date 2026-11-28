@@ -70,7 +70,8 @@
       ],
       "gates": [
         "rust",
-        "bench"
+        "bench",
+        "desktop"
       ]
     },
     "bench": {
@@ -95,6 +96,20 @@
       "gates": [
         "rust",
         "bench"
+      ],
+      "dependsOn": [
+        "core"
+      ]
+    },
+    "desktop": {
+      "paths": [
+        "apps/desktop/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml"
+      ],
+      "gates": [
+        "desktop"
       ],
       "dependsOn": [
         "core"

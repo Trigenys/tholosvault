@@ -1,0 +1,9 @@
+{
+  "name": "tholosvault",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "desktop:build": "pnpm --filter desktop build",
+    "desktop:test": "pnpm --filter desktop test"
+  }
+}

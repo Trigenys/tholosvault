@@ -1,0 +1,32 @@
+[package]
+name = "vault-desktop"
+version = "0.1.0"
+description = "App desktop tholosvault (Tauri 2) : adaptateur mince vers vault-core."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+# tauri 2.13 impose 1.92.
+rust-version = "1.92"
+publish = false
+
+[lib]
+# Suffixe `_lib` : évite la collision de noms lib / bin sous Windows
+# (rust-lang/cargo#8519, repris de create-tauri-app).
+name = "vault_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "tholosvault"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde.workspace = true
+vault-core.workspace = true
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+serde_json.workspace = true
