@@ -1,6 +1,6 @@
 //! Non-régression de `tholos extract` : binaire réel, extraction complète et
 //! sélective, refus des sélecteurs inconnus, aucun fichier tronqué laissé
-//! après un morceau corrompu.
+//! après un morceau corrompu, relance idempotente (fichiers à jour non réécrits).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -148,4 +148,88 @@ fn corrupted_chunk_leaves_no_truncated_file() {
     let files = listing(&out);
     assert!(!files.iter().any(|f| f.contains("gros.bin")), "{files:?}");
     assert!(files.contains(&"docs/a.txt".to_string()), "{files:?}");
+}
+
+fn mtime(p: &Path) -> std::time::SystemTime {
+    fs::metadata(p).unwrap().modified().unwrap()
+}
+
+#[test]
+fn rerun_skips_up_to_date_files_and_rewrites_the_others() {
+    let (d, archive) = packed("rerun");
+    let src = d.join("src");
+    let out = d.join("out");
+    let a = archive.to_str().unwrap();
+    let o = run(&["extract", a, out.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+
+    // Trois écarts : contenu modifié à taille égale, fichier tronqué, fichier
+    // supprimé. Le quatrième (`docs/sous/b.txt`) reste intact.
+    let mut gros = fs::read(out.join("gros.bin")).unwrap();
+    gros[1_500_000] ^= 0x01;
+    fs::write(out.join("gros.bin"), &gros).unwrap();
+    fs::write(out.join("docs/a.txt"), "alpha\n").unwrap();
+    fs::remove_file(out.join("docs-hors.txt")).unwrap();
+    let intact = out.join("docs/sous/b.txt");
+    let before = mtime(&intact);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+
+    let o = run(&["extract", a, out.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        stdout.contains("3 fichier(s) extrait(s)") && stdout.contains("1 déjà à jour"),
+        "{stdout}"
+    );
+    assert_eq!(mtime(&intact), before, "fichier à jour non réécrit");
+    for rel in ["gros.bin", "docs/a.txt", "docs/sous/b.txt", "docs-hors.txt"] {
+        assert_eq!(
+            fs::read(out.join(rel)).unwrap(),
+            fs::read(src.join(rel)).unwrap(),
+            "{rel}"
+        );
+    }
+}
+
+#[test]
+fn up_to_date_check_reads_only_tables_not_frames() {
+    // Une fois l'extraction faite, une corruption des frames de l'archive
+    // n'empêche pas une relance de constater que tout est à jour : la
+    // comparaison ne décompresse rien.
+    let (d, archive) = packed("rerun-corrupt");
+    let out = d.join("out");
+    let a = archive.to_str().unwrap();
+    assert!(run(&["extract", a, out.to_str().unwrap()]).status.success());
+    let mut bytes = fs::read(&archive).unwrap();
+    bytes[64 + 40_000 + 1024 * 1024] ^= 0xff;
+    fs::write(&archive, &bytes).unwrap();
+
+    let o = run(&["extract", a, out.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout)
+        .contains("0 fichier(s) extrait(s) (0 octets), 4 déjà à jour"));
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_at_destination_is_replaced_not_followed() {
+    let (d, archive) = packed("symlink");
+    let out = d.join("out");
+    fs::create_dir_all(&out).unwrap();
+    // Un lien vers une copie identique hors de la destination n'est pas « à
+    // jour » : il est remplacé par un fichier régulier, la cible reste intacte.
+    let outside = d.join("dehors.txt");
+    fs::copy(d.join("src/docs-hors.txt"), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, out.join("docs-hors.txt")).unwrap();
+
+    let o = run(&[
+        "extract",
+        archive.to_str().unwrap(),
+        out.to_str().unwrap(),
+        "docs-hors.txt",
+    ]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let meta = fs::symlink_metadata(out.join("docs-hors.txt")).unwrap();
+    assert!(meta.file_type().is_file(), "lien remplacé par un fichier");
+    assert_eq!(fs::read(&outside).unwrap(), b"hors");
 }
