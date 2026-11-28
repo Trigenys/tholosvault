@@ -94,6 +94,7 @@ Tout ajout passe par un ADR dans [`docs/adr/`](docs/adr/).
 | [docs/recherche/](docs/recherche/) | Rapport *Archives montables et compression prospective* : état de l'art, thèses H1–H8 |
 | [docs/engineering/lessons-learned.md](docs/engineering/lessons-learned.md) | Mémoire des incidents et leçons |
 | [docs/adr/](docs/adr/) | Décisions d'architecture |
+| [docs/engineering/releases.md](docs/engineering/releases.md) | Publier une version (Release Please, messages de commit) |
 
 ## Monorepo
 

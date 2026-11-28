@@ -1,0 +1,30 @@
+# Versionnage et notes de version : Release Please via le workflow réutilisable
+# AppFactory (reuse-first), épinglé par SHA revu (main du 2026-11-28).
+# Chaque poussée sur main met à jour la PR de release ; la fusionner crée le tag
+# vX.Y.Z et la release GitHub. Politique : release-please-config.json.
+# Procédure : docs/engineering/releases.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    uses: EagleFox31/appfactory-project-automation/.github/workflows/reusable-release.yml@52e1862a20642857bc6e51a2d4ed499fa13b99e3
+    with:
+      target-branch: main
+      config-file: release-please-config.json
+      manifest-file: .release-please-manifest.json
