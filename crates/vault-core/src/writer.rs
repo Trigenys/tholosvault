@@ -4,6 +4,12 @@
 //! aucun horodatage ni métadonnée hôte, zstd mono-thread à niveau fixe. Deux
 //! constructions du même arbre produisent des octets identiques.
 //!
+//! Mémoire : chaque fichier est lu en flux et découpé à la volée
+//! (`chunk::split_reader`) ; seul le morceau courant est en mémoire, en plus
+//! des tables (une entrée par morceau unique et par fichier). Un fichier plus
+//! grand que la mémoire vive s'archive, avec les mêmes coupes qu'un découpage
+//! du fichier entier.
+//!
 //! Atomicité : l'archive est écrite dans `<dst>.tholos-tmp` puis renommée sur
 //! `dst` une fois complète. Un échec ou une interruption laisse l'archive
 //! précédente intacte, jamais un fichier tronqué sous le nom final. La cible et
@@ -174,12 +180,16 @@ fn write_archive(
     let mut total_refs: u64 = 0;
 
     for (rel, abs) in paths {
-        let data = fs::read(abs).map_err(|e| Error::io(abs, e))?;
-        input_bytes += data.len() as u64;
+        // Lecture en flux : un seul morceau (au plus `chunk.max` octets) en
+        // mémoire, quelle que soit la taille du fichier.
+        let file = fs::File::open(abs).map_err(|e| Error::io(abs, e))?;
+        let mut size = 0u64;
         let mut refs = Vec::new();
         let mut leaves = Vec::new();
-        for range in chunk::split(&data, opts.chunk) {
-            let slice = &data[range];
+        for piece in chunk::split_reader(file, opts.chunk) {
+            let piece = piece.map_err(|e| Error::io(abs, e))?;
+            let slice = piece.as_slice();
+            size += slice.len() as u64;
             let hash = merkle::chunk_id(slice);
             let idx = match by_hash.get(&hash) {
                 Some(&i) => i,
@@ -201,10 +211,11 @@ fn write_archive(
             refs.push(idx);
             leaves.push(hash);
         }
+        input_bytes += size;
         total_refs += refs.len() as u64;
         files.push(FileRecord {
             path: rel.clone(),
-            size: data.len() as u64,
+            size,
             root: merkle::merkle_root(&leaves),
             chunks: refs,
         });
