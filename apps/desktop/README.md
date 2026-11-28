@@ -12,7 +12,8 @@ est un adaptateur mince vers `vault-core` / `vault-mount`, comme `vault-cli`.
 |---|---|
 | `src/` | Front React (écrans, appels typés dans `src/lib/api.ts`) |
 | `src-tauri/` | Crate Rust `vault-desktop` (membre du workspace Cargo), binaire `tholosvault` |
-| `src-tauri/capabilities/` | Droits de la fenêtre : noyau Tauri seulement, aucune origine distante |
+| `src-tauri/src/library.rs` | Bibliothèque : chemins des archives connues (`library.json`, schéma `tholos-desktop-library/1`) |
+| `src-tauri/capabilities/` | Droits de la fenêtre : noyau Tauri et sélecteur de fichiers (ouverture seule), aucune origine distante |
 | `src-tauri/tests/` | Commandes appelées directement et à travers l'IPC simulé de Tauri |
 
 Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icônes : celles du modèle,
@@ -23,9 +24,24 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | Écran (§4.1) | État |
 |---|---|
 | Coquille (navigation, versions du cœur en pied de page) | fait |
-| Bibliothèque, Ouvrir, Détail · Contenu | à faire |
+| Bibliothèque (recherche, tri, statut lisible / illisible, retrait) | fait |
+| Ouvrir une archive (sélecteur système, `.vault` / `.tholos`) | fait |
+| Détail · en-tête (fichiers, tailles, ratio, parité, racine) et onglet Contenu (arborescence) | fait |
 | Vérifier, Créer, Réparer, Monter / Démonter | à faire |
 | Paramètres, Journal / Diagnostics, Onboarding pilote | à faire |
+
+## Commandes Tauri
+
+| Commande | Rôle | Cœur appelé |
+|---|---|---|
+| `app_info` | Versions de l'app et du format | `vault_core::format` |
+| `archive_overview(path)` | Bilan d'une archive, sans décompression | `Archive::summary` |
+| `list_entries(path)` | Table des fichiers (chemin, taille, morceaux, racine) | `Archive::files` |
+| `library_list` / `library_add(path)` / `library_remove(path)` | Bibliothèque persistée ; l'ajout ouvre l'archive d'abord, le retrait ne touche jamais au fichier | `Archive::open` |
+
+La bibliothèque est rangée dans le dossier de données de l'app (`library.json`, écriture atomique) ; elle ne
+contient que des chemins, les chiffres sont relus dans l'archive à chaque affichage. Un fichier illisible
+est signalé, jamais écrasé.
 
 ## Prérequis
 

@@ -9,6 +9,7 @@ describe("App", () => {
       if (cmd === "app_info") {
         return { app_version: "0.1.0", format_version: 1, min_format_version: 0 };
       }
+      if (cmd === "library_list") return [];
       throw new Error(`commande inattendue : ${cmd}`);
     });
     render(<App />);
