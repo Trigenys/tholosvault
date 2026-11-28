@@ -54,6 +54,25 @@ describe("Bibliothèque", () => {
     expect(removed).toEqual([missing.path]);
   });
 
+  it("ajoute une archive par son chemin et ouvre son détail", async () => {
+    mockIPC((cmd, args) => {
+      if (cmd === "library_list") return [];
+      if (cmd === "library_add") {
+        expect((args as { path: string }).path).toBe("/archives/jeux.vault");
+        return readable;
+      }
+      throw new Error(`commande inattendue : ${cmd}`);
+    });
+    const onOpen = vi.fn();
+    render(<Library onOpen={onOpen} />);
+    await screen.findByText("Aucune archive dans la bibliothèque.");
+    fireEvent.change(screen.getByRole("textbox", { name: "Chemin d'une archive" }), {
+      target: { value: " /archives/jeux.vault " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter" }));
+    await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith(readable.path));
+  });
+
   it("affiche l'erreur du cœur si la bibliothèque est illisible", async () => {
     mockIPC(() => {
       throw "bibliothèque illisible : renommez ce fichier";

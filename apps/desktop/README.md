@@ -25,7 +25,7 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 |---|---|
 | Coquille (navigation, versions du cœur en pied de page) | fait |
 | Bibliothèque (recherche, tri, statut lisible / illisible, retrait) | fait |
-| Ouvrir une archive (sélecteur système, `.vault` / `.tholos`) | fait |
+| Ouvrir une archive (sélecteur système, `.vault` / `.tholos`, ou chemin saisi) | fait |
 | Détail · en-tête (fichiers, tailles, ratio, parité, racine) et onglet Contenu (arborescence) | fait |
 | Vérifier, Créer, Réparer, Monter / Démonter | à faire |
 | Paramètres, Journal / Diagnostics, Onboarding pilote | à faire |
@@ -47,7 +47,8 @@ est signalé, jamais écrasé.
 
 - Rust stable (MSRV de la crate : 1.92, imposée par `tauri` 2.13), Node 22, pnpm 10.
 - Linux : `libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev`
-  (voir les prérequis Tauri 2). Windows : WebView2 (présent sur Windows 10/11). macOS : Xcode CLT.
+  (voir les prérequis Tauri 2) ; à l'exécution, le sélecteur de fichiers passe par `xdg-desktop-portal`
+  (présent sur GNOME, KDE et la plupart des bureaux ; sinon, saisir le chemin de l'archive). Windows : WebView2 (présent sur Windows 10/11). macOS : Xcode CLT.
 
 ## Commandes
 

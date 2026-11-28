@@ -148,6 +148,10 @@ button.link {
   color: var(--text);
 }
 
+.toolbar .grow {
+  flex: 1;
+}
+
 .grid {
   width: 100%;
   border-collapse: collapse;

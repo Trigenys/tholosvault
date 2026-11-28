@@ -21,6 +21,7 @@ export default function Library({ onOpen }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("name");
+  const [typedPath, setTypedPath] = useState("");
 
   const reload = useCallback(() => {
     libraryList()
@@ -33,15 +34,26 @@ export default function Library({ onOpen }: Props) {
 
   useEffect(reload, [reload]);
 
-  const openArchive = async () => {
+  const add = async (path: string) => {
     try {
-      const path = await pickArchive();
-      if (!path) return;
       const item = await libraryAdd(path);
       onOpen(item.path);
     } catch (e) {
       setError(errorMessage(e));
     }
+  };
+
+  const openArchive = async () => {
+    let path: string | null;
+    try {
+      path = await pickArchive();
+    } catch (e) {
+      setError(
+        `sélecteur de fichiers indisponible (${errorMessage(e)}) : saisissez le chemin de l'archive ci-dessous.`,
+      );
+      return;
+    }
+    if (path) await add(path);
   };
 
   const remove = async (path: string) => {
@@ -74,6 +86,26 @@ export default function Library({ onOpen }: Props) {
           Ouvrir une archive…
         </button>
       </header>
+
+      <form
+        className="toolbar"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (typedPath.trim()) void add(typedPath.trim());
+        }}
+      >
+        <input
+          type="text"
+          className="grow"
+          placeholder="…ou collez le chemin d'un fichier .vault"
+          aria-label="Chemin d'une archive"
+          value={typedPath}
+          onChange={(e) => setTypedPath(e.target.value)}
+        />
+        <button type="submit" disabled={!typedPath.trim()}>
+          Ajouter
+        </button>
+      </form>
 
       {error && (
         <p role="alert" className="error">
