@@ -640,3 +640,34 @@
   seuil dérivé a priori, non bloquant pendant trois exécutions CI) ; puis route
   `/v1/archives/{a}/diff/{b}` dans `vault-api`. Ensuite, un ADR « fichier delta » (format, puis
   produire et appliquer) avant tout code.
+
+## 2026-11-28 14:21 — Routine quotidienne : pack en flux, extraction idempotente, mesure H6
+
+- Base : `main` fa80cb1. PR ouvertes au départ : #24 (`tholos diff`), #25 (`vault-api`), #26
+  (`verify --json`), #27 (passation du 2026-11-26). Fichiers verrouillés par elles et non touchés :
+  `vault-cli/src/{main,diff,info,verify}.rs`, `vault-cli/Cargo.toml`, `vault-core/src/{lib,reader,diff}.rs`,
+  `Cargo.toml`, `Cargo.lock`, `crates/vault-api/`, passation, leçons. D'où trois chantiers sans
+  nouvelle sous-commande ni dépendance, sur fichiers libres et disjoints :
+  - #28 https://github.com/Trigenys/tholosvault/pull/28 — `feat/pack-en-flux` : `chunk::split_reader`
+    (StreamCDC), `pack_dir` lit en flux (un morceau en mémoire par fichier) ; octets d'archive
+    inchangés (racine et BLAKE3 figés depuis `main`) ; `docs/cli/pack.md`.
+  - #29 https://github.com/Trigenys/tholosvault/pull/29 — `feat/extraction-idempotente` :
+    `merkle::stream_matches` / `file_content_matches` (tables seules, rien décompressé) ;
+    `tholos extract` ne réécrit pas un fichier déjà à jour, sortie « N extrait(s), M déjà à jour ».
+  - #30 https://github.com/Trigenys/tholosvault/pull/30 — `feat/bench-h6-delta` : H6 `measured`
+    (corpus de versions, delta lu dans les tables = vérité de terrain), trois seuils a priori non
+    bloquants jusqu'à trois exécutions CI (ADR-0009, proposé), profil `delta_bytes`.
+- Preuves : chaque branche seule — fmt OK, clippy `-D warnings` 0, tests verts (152 / 153 / 150) ;
+  fusion d'essai de #24–#30 sans conflit : 182 tests verts, clippy 0, fmt OK. Banc `ci` sur #28 et
+  #30 : sortie 0, seuils bloquants verts ; H6 : `delta_exact` 1, `unchanged_new_bytes` 0,
+  `edit_delta_kib` 19,6 KiB. Aucun seuil modifié.
+- Corps de PR : pied de page d'attribution ajouté par l'outil de création retiré par mise à jour, puis
+  corps publié relu (prévention I-009 appliquée).
+- Cette PR de passation est empilée sur `chore/passation-2026-11-26` (#27) : à fusionner après #27.
+- Reste : `--help` de `tholos fetch` (« URL ou chemin local ») et de `tholos pack` / `extract`
+  (mention du flux et de l'idempotence) à compléter quand `main.rs` sera libéré ; attributs étendus
+  sous WinFsp non faits ; H6 à brancher sur `vault_core::diff` après #24 ; trois exécutions CI de H6
+  avant passage en bloquant (ADR-0009).
+- Prochain chantier conseillé : après fusion de #24–#30, route `/v1/archives/{a}/diff/{b}` dans
+  `vault-api` et H6 mesurée à travers `vault_core::diff` ; puis ADR « fichier delta » (produire et
+  appliquer) avant tout code ; `pack` en flux ouvre aussi `tholos pack -` (entrée standard).
