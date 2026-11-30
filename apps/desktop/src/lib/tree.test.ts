@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { entries } from "../test/fixtures";
-import { formatBytes, formatRatio, shortRoot } from "./format";
+import { formatBytes, formatReserve, formatSaved, savedPercent } from "./format";
 import { buildTree } from "./tree";
 
 describe("buildTree", () => {
@@ -21,11 +21,22 @@ describe("buildTree", () => {
 });
 
 describe("format", () => {
-  it("met en forme tailles, ratio et racine abrégée", () => {
+  it("met en forme les tailles en unités de la maquette (Ko, Mo, Go)", () => {
     expect(formatBytes(512)).toBe("512 o");
-    expect(formatBytes(1536).replace(/\s/g, " ")).toBe("1,5 Kio");
-    expect(formatRatio(2.345)).toBe("2,35×");
-    expect(formatRatio(null)).toBe("—");
-    expect(shortRoot("ab".repeat(32))).toBe("abababababab…");
+    expect(formatBytes(1_200)).toBe("1,2 Ko");
+    expect(formatBytes(640_000)).toBe("640 Ko");
+    expect(formatBytes(1_100_000_000)).toBe("1,1 Go");
+    expect(formatBytes(38_000_000_000)).toBe("38 Go");
+  });
+
+  it("calcule la place gagnée, sans valeur négative", () => {
+    expect(savedPercent({ archive_bytes: 1_100, logical_bytes: 4_800 })).toBe(77);
+    expect(formatSaved({ archive_bytes: 5_000, logical_bytes: 4_800 })).toBe("0 %");
+    expect(formatSaved({ archive_bytes: 10, logical_bytes: 0 })).toBe("—");
+  });
+
+  it("décrit la réserve de secours", () => {
+    expect(formatReserve({ parity_bytes: 0, parity_percent: 0 })).toBe("aucune");
+    expect(formatReserve({ parity_bytes: 1, parity_percent: 4.2 })).toBe("4,2 %");
   });
 });

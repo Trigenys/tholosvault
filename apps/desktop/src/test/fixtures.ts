@@ -3,8 +3,8 @@ import type { ArchiveOverview, EntryRow, LibraryItem } from "../lib/api";
 export const overview: ArchiveOverview = {
   format_version: 1,
   files: 3,
-  logical_bytes: 600_020,
-  archive_bytes: 2 * 1024 * 1024,
+  logical_bytes: 4_800_000,
+  archive_bytes: 1_100_000,
   unique_chunks: 4,
   dedup_saved_bytes: 300_000,
   parity_bytes: 20_000,

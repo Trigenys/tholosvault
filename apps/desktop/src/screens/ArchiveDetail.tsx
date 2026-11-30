@@ -6,7 +6,7 @@ import {
   type ArchiveOverview,
   type EntryRow,
 } from "../lib/api";
-import { formatBytes, formatRatio } from "../lib/format";
+import { formatBytes, formatReserve, formatSaved } from "../lib/format";
 import { buildTree, type TreeNode } from "../lib/tree";
 
 interface Props {
@@ -14,14 +14,19 @@ interface Props {
   onBack: () => void;
 }
 
-/** Détail d'une archive (cadrage §4.1) : en-tête et onglet Contenu. */
+const SOON = "Arrive dans une prochaine version de l'application.";
+
+/** Écran « Contenu d'une archive » (maquette, écran 4). */
 export default function ArchiveDetail({ path, onBack }: Props) {
   const [overview, setOverview] = useState<ArchiveOverview | null>(null);
   const [entries, setEntries] = useState<EntryRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Dossier affiché : suite de noms depuis la racine de l'archive.
+  const [folder, setFolder] = useState<string[]>([]);
 
   useEffect(() => {
     let alive = true;
+    setFolder([]);
     Promise.all([archiveOverview(path), listEntries(path)])
       .then(([o, e]) => {
         if (!alive) return;
@@ -35,110 +40,161 @@ export default function ArchiveDetail({ path, onBack }: Props) {
   }, [path]);
 
   const tree = useMemo(() => buildTree(entries ?? []), [entries]);
+  const rows = useMemo(() => {
+    let nodes: TreeNode[] = tree;
+    for (const part of folder) {
+      nodes = nodes.find((n) => !n.entry && n.name === part)?.children ?? [];
+    }
+    return nodes;
+  }, [tree, folder]);
   const name = path.split(/[\\/]/).pop() ?? path;
 
   return (
-    <section>
-      <button type="button" className="link" onClick={onBack}>
-        ← Bibliothèque
+    <section className="screen">
+      <button type="button" className="back" onClick={onBack}>
+        ← Mes archives
       </button>
       <header className="screen-header">
-        <h1>{name}</h1>
+        <div className="titles">
+          <div className="title-row">
+            <h1>{name}</h1>
+            {overview && <span className="pill ok">Prête</span>}
+          </div>
+          <span className="lead">
+            Ce que contient l'archive. Vous pouvez parcourir les dossiers sans rien extraire.
+          </span>
+        </div>
+        <button type="button" disabled title={SOON}>
+          Contrôler
+        </button>
+        <button type="button" disabled title={SOON}>
+          Extraire…
+        </button>
+        <button type="button" className="primary" disabled title={SOON}>
+          Ouvrir comme lecteur
+        </button>
       </header>
-      <p className="path" title={path}>
-        {path}
-      </p>
 
       {error && (
-        <p role="alert" className="error">
+        <p role="alert" className="banner">
           {error}
         </p>
       )}
 
       {overview && (
-        <dl className="facts">
-          <div>
-            <dt>Fichiers</dt>
-            <dd>{overview.files.toLocaleString("fr-FR")}</dd>
+        <div className="cards">
+          <div className="card">
+            <span className="label">Taille</span>
+            <strong>
+              {formatBytes(overview.archive_bytes)}{" "}
+              <span className="muted">au lieu de {formatBytes(overview.logical_bytes)}</span>
+            </strong>
           </div>
-          <div>
-            <dt>Taille logique</dt>
-            <dd>{formatBytes(overview.logical_bytes)}</dd>
+          <div className="card">
+            <span className="label">Place gagnée</span>
+            <strong className="good">{formatSaved(overview)}</strong>
           </div>
-          <div>
-            <dt>Archive</dt>
-            <dd>
-              {formatBytes(overview.archive_bytes)} (ratio {formatRatio(overview.ratio)})
-            </dd>
+          <div className="card">
+            <span className="label">Protection</span>
+            <strong className="small">
+              {overview.parity_bytes > 0 ? "Peut se réparer seule" : "Aucune réserve de secours"}
+            </strong>
           </div>
-          <div>
-            <dt>Parité</dt>
-            <dd>
-              {overview.parity_bytes === 0
-                ? "aucune"
-                : `${overview.parity_percent.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`}
-            </dd>
+          <div className="card">
+            <span className="label">Dernier contrôle</span>
+            <strong className="small">Pas encore contrôlée</strong>
           </div>
-          <div className="wide">
-            <dt>Racine</dt>
-            <dd>
-              <code>{overview.archive_root}</code>
-            </dd>
-          </div>
-        </dl>
+        </div>
       )}
 
-      <div role="tablist" aria-label="Onglets de l'archive" className="tabs">
+      <div role="tablist" aria-label="Sections de l'archive" className="tabs">
         <button type="button" role="tab" aria-selected="true">
           Contenu
         </button>
-        <button type="button" role="tab" aria-selected="false" disabled title="Prochaine version de l'app">
-          Intégrité
+        <button type="button" role="tab" aria-selected="false" disabled title={SOON}>
+          État de santé
         </button>
       </div>
 
-      <div role="tabpanel" aria-label="Contenu">
-        {entries === null && !error && <p className="empty">Lecture de la table des fichiers…</p>}
-        {entries !== null && entries.length === 0 && <p className="empty">Archive vide.</p>}
+      <div role="tabpanel" aria-label="Contenu" className="screen">
+        {entries === null && !error && <p className="muted">Lecture du contenu…</p>}
+        {entries !== null && entries.length === 0 && <p className="muted">Cette archive est vide.</p>}
         {entries !== null && entries.length > 0 && (
-          <ul role="tree" aria-label="Arborescence de l'archive" className="tree">
-            {tree.map((n) => (
-              <Node key={n.path} node={n} depth={1} />
-            ))}
-          </ul>
+          <>
+            <nav aria-label="Dossier affiché" className="crumbs">
+              <button type="button" onClick={() => setFolder([])} disabled={folder.length === 0}>
+                {name}
+              </button>
+              {folder.map((part, i) => (
+                <span key={i}>
+                  {" › "}
+                  <button
+                    type="button"
+                    onClick={() => setFolder(folder.slice(0, i + 1))}
+                    disabled={i === folder.length - 1}
+                  >
+                    {part}
+                  </button>
+                </span>
+              ))}
+            </nav>
+            <div className="table-wrap">
+              <table className="grid">
+                <thead>
+                  <tr>
+                    <th scope="col">Nom</th>
+                    <th scope="col">Taille</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((n) => (
+                    <tr key={n.path}>
+                      <td>
+                        {n.entry ? (
+                          <span>
+                            <span aria-hidden="true">📄 </span>
+                            {n.name}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="name-link"
+                            aria-label={`Dossier ${n.name}`}
+                            onClick={() => setFolder([...folder, n.name])}
+                          >
+                            <span aria-hidden="true">📁 </span>
+                            {n.name}
+                          </button>
+                        )}
+                      </td>
+                      <td>
+                        {formatBytes(n.size)}
+                        {!n.entry && (
+                          <span className="muted">
+                            {" "}
+                            · {n.files} fichier{n.files > 1 ? "s" : ""}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
-    </section>
-  );
-}
 
-function Node({ node, depth }: { node: TreeNode; depth: number }) {
-  const [open, setOpen] = useState(depth === 1);
-  if (node.entry) {
-    return (
-      <li role="treeitem" aria-level={depth} className="file">
-        <span className="name">{node.name}</span>
-        <span className="meta">
-          {formatBytes(node.size)} · {node.entry.chunks} morceau{node.entry.chunks > 1 ? "x" : ""}
-        </span>
-      </li>
-    );
-  }
-  return (
-    <li role="treeitem" aria-level={depth} aria-expanded={open} className="dir">
-      <button type="button" className="toggle" onClick={() => setOpen(!open)}>
-        <span aria-hidden="true">{open ? "▾" : "▸"}</span> {node.name}/
-      </button>
-      <span className="meta">
-        {node.files} fichier{node.files > 1 ? "s" : ""} · {formatBytes(node.size)}
-      </span>
-      {open && (
-        <ul role="group">
-          {node.children.map((c) => (
-            <Node key={c.path} node={c} depth={depth + 1} />
-          ))}
-        </ul>
+      {overview && (
+        <details className="tech">
+          <summary>Détails techniques</summary>
+          <span className="mono">
+            Empreinte de l'archive : {overview.archive_root} · réserve {formatReserve(overview)} ·{" "}
+            {overview.unique_chunks.toLocaleString("fr-FR")} morceaux uniques · format v
+            {overview.format_version}
+          </span>
+        </details>
       )}
-    </li>
+    </section>
   );
 }

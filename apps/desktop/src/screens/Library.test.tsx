@@ -4,18 +4,25 @@ import { describe, expect, it, vi } from "vitest";
 import { missing, readable } from "../test/fixtures";
 import Library from "./Library";
 
-describe("Bibliothèque", () => {
-  it("affiche l'état vide et le bouton Ouvrir", async () => {
+// Libellés de référence : docs/produit/maquette-desktop.md (écran 1 et vocabulaire).
+const JARGON = /parité|racine|ratio|monter|lisible|illisible|morceau/i;
+
+describe("Mes archives", () => {
+  it("affiche l'état vide et les deux actions de la maquette", async () => {
     mockIPC((cmd) => {
       if (cmd === "library_list") return [];
       throw new Error(`commande inattendue : ${cmd}`);
     });
-    render(<Library onOpen={() => {}} />);
-    expect(await screen.findByText("Aucune archive dans la bibliothèque.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ouvrir une archive…" })).toBeEnabled();
+    const onCreate = vi.fn();
+    render(<Library onOpen={() => {}} onCreate={onCreate} />);
+    expect(screen.getByRole("heading", { name: "Mes archives" })).toBeInTheDocument();
+    expect(await screen.findByText("Vous n'avez encore aucune archive.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ajouter une archive existante" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Nouvelle archive" }));
+    expect(onCreate).toHaveBeenCalled();
   });
 
-  it("liste les archives avec chiffres, statut, recherche et retrait", async () => {
+  it("liste les archives en langage simple, avec recherche et retrait", async () => {
     let library = [readable, missing];
     const removed: string[] = [];
     mockIPC((cmd, args) => {
@@ -29,34 +36,38 @@ describe("Bibliothèque", () => {
       throw new Error(`commande inattendue : ${cmd}`);
     });
     const onOpen = vi.fn();
-    render(<Library onOpen={onOpen} />);
+    render(<Library onOpen={onOpen} onCreate={() => {}} />);
 
-    const row = (await screen.findByText("jeux.vault")).closest("tr")!;
-    expect(within(row).getByText("Lisible")).toBeInTheDocument();
-    expect(within(row).getByText("2,0 Mio")).toBeInTheDocument();
-    expect(within(row).getByText("2,35×")).toBeInTheDocument();
-    expect(within(row).getByText("ab12cd34ef56…")).toBeInTheDocument();
+    const table = await screen.findByRole("table");
+    const headers = within(table).getAllByRole("columnheader").map((h) => h.textContent);
+    expect(headers.slice(0, 5)).toEqual(["Nom", "État", "Taille", "Place gagnée", "Dernier contrôle"]);
+    expect(table.textContent).not.toMatch(JARGON);
+
+    const row = screen.getByRole("button", { name: "jeux.vault" }).closest("tr")!;
+    expect(within(row).getByText("Prête")).toBeInTheDocument();
+    expect(row).toHaveTextContent("1,1 Mo au lieu de 4,8 Mo");
+    expect(within(row).getByText("77 %")).toBeInTheDocument();
 
     const bad = screen.getByText("photos.vault").closest("tr")!;
-    expect(within(bad).getByText("Illisible")).toHaveAttribute("title", missing.error);
-    expect(within(bad).getByRole("button", { name: "Détail" })).toBeDisabled();
+    expect(within(bad).getByText("Ne s'ouvre plus")).toHaveAttribute("title", missing.error);
 
-    fireEvent.click(within(row).getByRole("button", { name: "Détail" }));
+    fireEvent.click(screen.getByRole("button", { name: "jeux.vault" }));
     expect(onOpen).toHaveBeenCalledWith(readable.path);
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Rechercher une archive" }), {
       target: { value: "photo" },
     });
-    expect(screen.queryByText("jeux.vault")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "jeux.vault" })).not.toBeInTheDocument();
 
-    fireEvent.click(within(screen.getByText("photos.vault").closest("tr")!).getByRole("button", { name: "Retirer" }));
+    fireEvent.click(within(bad).getByRole("button", { name: "Retirer de la liste" }));
     await screen.findByText("Aucune archive ne correspond à « photo ».");
     expect(removed).toEqual([missing.path]);
   });
 
-  it("ajoute une archive par son chemin et ouvre son détail", async () => {
+  it("propose de coller le chemin si le sélecteur système manque, puis ouvre l'archive", async () => {
     mockIPC((cmd, args) => {
       if (cmd === "library_list") return [];
+      if (cmd === "plugin:dialog|open") throw "sélecteur indisponible";
       if (cmd === "library_add") {
         expect((args as { path: string }).path).toBe("/archives/jeux.vault");
         return readable;
@@ -64,20 +75,20 @@ describe("Bibliothèque", () => {
       throw new Error(`commande inattendue : ${cmd}`);
     });
     const onOpen = vi.fn();
-    render(<Library onOpen={onOpen} />);
-    await screen.findByText("Aucune archive dans la bibliothèque.");
-    fireEvent.change(screen.getByRole("textbox", { name: "Chemin d'une archive" }), {
-      target: { value: " /archives/jeux.vault " },
-    });
+    render(<Library onOpen={onOpen} onCreate={() => {}} />);
+    await screen.findByText("Vous n'avez encore aucune archive.");
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter une archive existante" }));
+    const field = await screen.findByRole("textbox", { name: "Chemin d'une archive" });
+    fireEvent.change(field, { target: { value: " /archives/jeux.vault " } });
     fireEvent.click(screen.getByRole("button", { name: "Ajouter" }));
     await vi.waitFor(() => expect(onOpen).toHaveBeenCalledWith(readable.path));
   });
 
-  it("affiche l'erreur du cœur si la bibliothèque est illisible", async () => {
+  it("affiche l'erreur du cœur si la liste des archives est illisible", async () => {
     mockIPC(() => {
       throw "bibliothèque illisible : renommez ce fichier";
     });
-    render(<Library onOpen={() => {}} />);
+    render(<Library onOpen={() => {}} onCreate={() => {}} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("bibliothèque illisible");
   });
 });

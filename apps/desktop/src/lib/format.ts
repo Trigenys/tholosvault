@@ -1,26 +1,36 @@
 // Mise en forme des chiffres renvoyés par le cœur (présentation seulement).
+// Vocabulaire et unités : docs/produit/maquette-desktop.md (Go, Mo, Ko ; « place gagnée »).
+import type { ArchiveOverview } from "./api";
 
-const UNITS = ["o", "Kio", "Mio", "Gio", "Tio"];
+const UNITS = ["o", "Ko", "Mo", "Go", "To"];
 
-/** Taille lisible en unités binaires, à la française (`1,5 Mio`). */
+/** Taille lisible en unités décimales, à la française (`1,1 Go`, `640 Ko`). */
 export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} o`;
+  if (n < 1000) return `${n} o`;
   let v = n;
   let u = 0;
-  while (v >= 1024 && u < UNITS.length - 1) {
-    v /= 1024;
+  while (v >= 1000 && u < UNITS.length - 1) {
+    v /= 1000;
     u += 1;
   }
-  return `${v.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${UNITS[u]}`;
+  const digits = v < 10 ? 1 : 0;
+  return `${v.toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${UNITS[u]}`;
 }
 
-/** Ratio de compression (`2,35×`), tiret si absent. */
-export function formatRatio(r: number | null): string {
-  if (r === null) return "—";
-  return `${r.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`;
+/** Part du disque économisée par rapport au contenu d'origine, en % entier ; `null` si non calculable. */
+export function savedPercent(o: Pick<ArchiveOverview, "archive_bytes" | "logical_bytes">): number | null {
+  if (o.logical_bytes <= 0) return null;
+  return Math.max(0, Math.round((1 - o.archive_bytes / o.logical_bytes) * 100));
 }
 
-/** Racine abrégée pour les listes : 12 premiers caractères hexadécimaux. */
-export function shortRoot(hex: string): string {
-  return hex.length > 12 ? `${hex.slice(0, 12)}…` : hex;
+/** « 37 % », ou tiret si non calculable. */
+export function formatSaved(o: Pick<ArchiveOverview, "archive_bytes" | "logical_bytes">): string {
+  const p = savedPercent(o);
+  return p === null ? "—" : `${p} %`;
+}
+
+/** Libellé de la réserve de secours (parité), pour les détails techniques. */
+export function formatReserve(o: Pick<ArchiveOverview, "parity_bytes" | "parity_percent">): string {
+  if (o.parity_bytes === 0) return "aucune";
+  return `${o.parity_percent.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
 }

@@ -7,21 +7,22 @@ import {
   pickArchive,
   type LibraryItem,
 } from "../lib/api";
-import { formatBytes, formatRatio, shortRoot } from "../lib/format";
-
-type SortKey = "name" | "archive" | "ratio";
+import { formatBytes, formatSaved } from "../lib/format";
 
 interface Props {
   onOpen: (path: string) => void;
+  onCreate: () => void;
 }
 
-/** Écran Bibliothèque (cadrage §4.1) : archives connues, recherche, tri, actions rapides. */
-export default function Library({ onOpen }: Props) {
+const SOON = "Arrive dans une prochaine version de l'application.";
+
+/** Écran « Mes archives » (maquette, écran 1). */
+export default function Library({ onOpen, onCreate }: Props) {
   const [items, setItems] = useState<LibraryItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<SortKey>("name");
   const [typedPath, setTypedPath] = useState("");
+  const [askPath, setAskPath] = useState(false);
 
   const reload = useCallback(() => {
     libraryList()
@@ -43,14 +44,13 @@ export default function Library({ onOpen }: Props) {
     }
   };
 
-  const openArchive = async () => {
+  const addExisting = async () => {
     let path: string | null;
     try {
       path = await pickArchive();
-    } catch (e) {
-      setError(
-        `sélecteur de fichiers indisponible (${errorMessage(e)}) : saisissez le chemin de l'archive ci-dessous.`,
-      );
+    } catch {
+      // Sans sélecteur système (environnement sans bureau), on propose de coller le chemin.
+      setAskPath(true);
       return;
     }
     if (path) await add(path);
@@ -67,141 +67,159 @@ export default function Library({ onOpen }: Props) {
 
   const visible = useMemo(() => {
     const q = query.trim().toLocaleLowerCase("fr");
-    const list = (items ?? []).filter(
-      (i) => !q || i.name.toLocaleLowerCase("fr").includes(q) || i.path.toLocaleLowerCase("fr").includes(q),
-    );
-    const by: Record<SortKey, (a: LibraryItem, b: LibraryItem) => number> = {
-      name: (a, b) => a.name.localeCompare(b.name, "fr"),
-      archive: (a, b) => (b.overview?.archive_bytes ?? -1) - (a.overview?.archive_bytes ?? -1),
-      ratio: (a, b) => (b.overview?.ratio ?? -1) - (a.overview?.ratio ?? -1),
-    };
-    return [...list].sort(by[sort]);
-  }, [items, query, sort]);
+    return (items ?? [])
+      .filter((i) => !q || i.name.toLocaleLowerCase("fr").includes(q) || i.path.toLocaleLowerCase("fr").includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  }, [items, query]);
+
+  const readable = (items ?? []).filter((i) => i.overview);
+  const saved = readable.reduce(
+    (s, i) => s + Math.max(0, i.overview!.logical_bytes - i.overview!.archive_bytes),
+    0,
+  );
 
   return (
-    <section>
+    <section className="screen">
       <header className="screen-header">
-        <h1>Bibliothèque</h1>
-        <button type="button" className="primary" onClick={openArchive}>
-          Ouvrir une archive…
+        <div className="titles">
+          <h1>Mes archives</h1>
+          <span className="lead">
+            Une archive, c'est un dossier compressé dans un seul fichier. Il prend moins de place et
+            s'ouvre comme une clé USB.
+          </span>
+        </div>
+        <button type="button" onClick={addExisting}>
+          Ajouter une archive existante
+        </button>
+        <button type="button" className="primary" onClick={onCreate}>
+          Nouvelle archive
         </button>
       </header>
 
-      <form
-        className="toolbar"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (typedPath.trim()) void add(typedPath.trim());
-        }}
-      >
-        <input
-          type="text"
-          className="grow"
-          placeholder="…ou collez le chemin d'un fichier .vault"
-          aria-label="Chemin d'une archive"
-          value={typedPath}
-          onChange={(e) => setTypedPath(e.target.value)}
-        />
-        <button type="submit" disabled={!typedPath.trim()}>
-          Ajouter
-        </button>
-      </form>
+      {askPath && (
+        <form
+          className="toolbar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (typedPath.trim()) void add(typedPath.trim());
+          }}
+        >
+          <input
+            type="text"
+            className="grow"
+            placeholder="Collez le chemin d'une archive (fichier .vault)"
+            aria-label="Chemin d'une archive"
+            value={typedPath}
+            onChange={(e) => setTypedPath(e.target.value)}
+          />
+          <button type="submit" disabled={!typedPath.trim()}>
+            Ajouter
+          </button>
+        </form>
+      )}
 
       {error && (
-        <p role="alert" className="error">
+        <p role="alert" className="banner">
           {error}
         </p>
       )}
 
-      {items === null && !error && <p className="empty">Chargement…</p>}
+      {items === null && !error && <p className="muted">Chargement…</p>}
 
       {items !== null && items.length === 0 && (
         <div className="empty-state">
-          <p>Aucune archive dans la bibliothèque.</p>
-          <p className="empty">
-            Ouvrez un fichier <code>.vault</code> pour voir son contenu sans l'extraire. La création
-            d'archives arrive dans une prochaine version de l'app.
+          <p>Vous n'avez encore aucune archive.</p>
+          <p className="muted">
+            Ajoutez une archive existante pour parcourir son contenu sans rien extraire.
           </p>
         </div>
       )}
 
       {items !== null && items.length > 0 && (
         <>
-          <div className="toolbar">
-            <input
-              type="search"
-              placeholder="Rechercher une archive"
-              aria-label="Rechercher une archive"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <label>
-              Trier par{" "}
-              <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-                <option value="name">nom</option>
-                <option value="archive">taille d'archive</option>
-                <option value="ratio">ratio</option>
-              </select>
-            </label>
-          </div>
-          <table className="grid">
-            <thead>
-              <tr>
-                <th scope="col">Nom</th>
-                <th scope="col">Statut</th>
-                <th scope="col" className="num">
-                  Archive
-                </th>
-                <th scope="col" className="num">
-                  Taille logique
-                </th>
-                <th scope="col" className="num">
-                  Ratio
-                </th>
-                <th scope="col">Racine</th>
-                <th scope="col">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((item) => (
-                <tr key={item.path}>
-                  <td title={item.path}>{item.name}</td>
-                  <td>
-                    {item.overview ? (
-                      <span className="badge ok">Lisible</span>
-                    ) : (
-                      <span className="badge bad" title={item.error ?? undefined}>
-                        Illisible
-                      </span>
-                    )}
-                  </td>
-                  <td className="num">{item.overview ? formatBytes(item.overview.archive_bytes) : "—"}</td>
-                  <td className="num">{item.overview ? formatBytes(item.overview.logical_bytes) : "—"}</td>
-                  <td className="num">{item.overview ? formatRatio(item.overview.ratio) : "—"}</td>
-                  <td>
-                    <code>{item.overview ? shortRoot(item.overview.archive_root) : "—"}</code>
-                  </td>
-                  <td className="actions">
-                    <button type="button" disabled={!item.overview} onClick={() => onOpen(item.path)}>
-                      Détail
-                    </button>
-                    <button type="button" onClick={() => remove(item.path)}>
-                      Retirer
-                    </button>
-                  </td>
+          <input
+            type="search"
+            className="search"
+            placeholder="Rechercher une archive"
+            aria-label="Rechercher une archive"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className="table-wrap">
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th scope="col">Nom</th>
+                  <th scope="col">État</th>
+                  <th scope="col">Taille</th>
+                  <th scope="col">Place gagnée</th>
+                  <th scope="col">Dernier contrôle</th>
+                  <th scope="col">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {visible.length === 0 && <p className="empty">Aucune archive ne correspond à « {query} ».</p>}
+              </thead>
+              <tbody>
+                {visible.map((item) => (
+                  <tr key={item.path} className={item.overview ? undefined : "row-bad"}>
+                    <td title={item.path}>
+                      {item.overview ? (
+                        <button type="button" className="name-link" onClick={() => onOpen(item.path)}>
+                          {item.name}
+                        </button>
+                      ) : (
+                        <span className="name">{item.name}</span>
+                      )}
+                    </td>
+                    <td>
+                      {item.overview ? (
+                        <span className="pill ok">Prête</span>
+                      ) : (
+                        <span className="pill bad" title={item.error ?? undefined}>
+                          Ne s'ouvre plus
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {item.overview ? (
+                        <>
+                          {formatBytes(item.overview.archive_bytes)}{" "}
+                          <span className="muted">au lieu de {formatBytes(item.overview.logical_bytes)}</span>
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td>{item.overview ? formatSaved(item.overview) : "—"}</td>
+                    <td className="muted">{item.overview ? "pas encore contrôlée" : "—"}</td>
+                    <td className="actions">
+                      {item.overview ? (
+                        <button type="button" disabled title={SOON}>
+                          Ouvrir
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => remove(item.path)}>
+                          Retirer de la liste
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {visible.length === 0 && <p className="muted">Aucune archive ne correspond à « {query} ».</p>}
           {visible.some((i) => i.error) && (
-            <p className="empty">
-              Une archive illisible a été déplacée, supprimée ou abîmée : survolez son statut pour le
-              détail, ou retirez-la de la bibliothèque.
+            <p className="muted">
+              Une archive qui ne s'ouvre plus a sans doute été déplacée ou supprimée. Survolez son état
+              pour en savoir plus, puis retirez-la de la liste ou ajoutez-la à nouveau depuis son
+              nouvel emplacement.
             </p>
           )}
+          <p className="summary">
+            {items.length} archive{items.length > 1 ? "s" : ""} · {formatBytes(saved)} de place gagnée
+            sur votre disque.
+          </p>
         </>
       )}
     </section>
