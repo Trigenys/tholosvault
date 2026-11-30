@@ -24,9 +24,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# Portail XDG plutôt que GTK 3 sous Linux : la variante gtk3 de rfd tire gtk 0.18,
+# incompatible avec gtk 0.19 de tauri 2.13 (cargo rétrograderait tauri).
+tauri-plugin-dialog = { version = "2.8", default-features = false, features = ["xdg-portal"] }
 serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
 vault-core.workspace = true
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
-serde_json.workspace = true

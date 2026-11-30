@@ -1,9 +1,39 @@
 import { useEffect, useState } from "react";
 import { appInfo, errorMessage, type AppInfo } from "./lib/api";
+import ArchiveDetail from "./screens/ArchiveDetail";
+import Library from "./screens/Library";
+import Upcoming from "./screens/Upcoming";
+
+// Navigation et écrans : docs/produit/maquette-desktop.md.
+type Section = "archives" | "create" | "settings" | "help";
+type View = { name: Section } | { name: "detail"; path: string };
+
+const NAV: { id: Section; label: string }[] = [
+  { id: "archives", label: "Mes archives" },
+  { id: "create", label: "Nouvelle archive" },
+  { id: "settings", label: "Réglages" },
+  { id: "help", label: "Aide et support" },
+];
+
+const UPCOMING: Record<Exclude<Section, "archives">, { title: string; text: string }> = {
+  create: {
+    title: "Nouvelle archive",
+    text: "Bientôt, vous pourrez transformer un dossier en archive en quatre étapes guidées.",
+  },
+  settings: {
+    title: "Réglages",
+    text: "Bientôt, vous pourrez régler ici le composant d'ouverture, les performances et la vie privée.",
+  },
+  help: {
+    title: "Aide et support",
+    text: "Bientôt, vous trouverez ici l'aide, l'historique des opérations et le fichier de diagnostic.",
+  },
+};
 
 export default function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<View>({ name: "archives" });
 
   useEffect(() => {
     appInfo()
@@ -11,39 +41,55 @@ export default function App() {
       .catch((e) => setError(errorMessage(e)));
   }, []);
 
+  const section: Section = view.name === "detail" ? "archives" : view.name;
+  const toArchives = () => setView({ name: "archives" });
+
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">tholosvault</div>
-        <nav aria-label="Navigation principale">
-          <ul>
-            <li>
-              <a href="#bibliotheque" aria-current="page">
-                Bibliothèque
-              </a>
-            </li>
-          </ul>
-        </nav>
-      </aside>
-      <main className="content">
-        <h1>Bibliothèque</h1>
-        <p className="empty">
-          Aucune archive pour l'instant. L'ouverture et la création d'archives arrivent dans les
-          prochaines versions de l'app.
+      <nav className="sidebar" aria-label="Navigation principale">
+        <div className="brand">
+          <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+            <path d="M12 2 3 7v10l9 5 9-5V7z" />
+            <path d="M3 7l9 5 9-5M12 12v10" />
+          </svg>
+          <span>tholosvault</span>
+        </div>
+        {NAV.map((item) => (
+          <a
+            key={item.id}
+            href={`#${item.id}`}
+            aria-current={section === item.id ? "page" : undefined}
+            onClick={(e) => {
+              e.preventDefault();
+              setView({ name: item.id });
+            }}
+          >
+            {item.label}
+          </a>
+        ))}
+        <div className="grow" />
+        <p className="version">
+          {error ? (
+            <span className="error">L'application n'arrive pas à lire les archives : {error}</span>
+          ) : info ? (
+            <>Version {info.app_version}</>
+          ) : (
+            <>Chargement…</>
+          )}
         </p>
-      </main>
-      <footer className="status" role="contentinfo">
-        {error ? (
-          <span className="error">Cœur indisponible : {error}</span>
-        ) : info ? (
-          <span>
-            App {info.app_version} · format v{info.format_version} (lit v
-            {info.min_format_version} à v{info.format_version})
-          </span>
-        ) : (
-          <span>Chargement…</span>
+      </nav>
+      <main className="content">
+        {view.name === "archives" && (
+          <Library
+            onOpen={(path) => setView({ name: "detail", path })}
+            onCreate={() => setView({ name: "create" })}
+          />
         )}
-      </footer>
+        {view.name === "detail" && <ArchiveDetail path={view.path} onBack={toArchives} />}
+        {(view.name === "create" || view.name === "settings" || view.name === "help") && (
+          <Upcoming {...UPCOMING[view.name]} />
+        )}
+      </main>
     </div>
   );
 }

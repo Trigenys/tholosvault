@@ -1,0 +1,36 @@
+// Mise en forme des chiffres renvoyés par le cœur (présentation seulement).
+// Vocabulaire et unités : docs/produit/maquette-desktop.md (Go, Mo, Ko ; « place gagnée »).
+import type { ArchiveOverview } from "./api";
+
+const UNITS = ["o", "Ko", "Mo", "Go", "To"];
+
+/** Taille lisible en unités décimales, à la française (`1,1 Go`, `640 Ko`). */
+export function formatBytes(n: number): string {
+  if (n < 1000) return `${n} o`;
+  let v = n;
+  let u = 0;
+  while (v >= 1000 && u < UNITS.length - 1) {
+    v /= 1000;
+    u += 1;
+  }
+  const digits = v < 10 ? 1 : 0;
+  return `${v.toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${UNITS[u]}`;
+}
+
+/** Part du disque économisée par rapport au contenu d'origine, en % entier ; `null` si non calculable. */
+export function savedPercent(o: Pick<ArchiveOverview, "archive_bytes" | "logical_bytes">): number | null {
+  if (o.logical_bytes <= 0) return null;
+  return Math.max(0, Math.round((1 - o.archive_bytes / o.logical_bytes) * 100));
+}
+
+/** « 37 % », ou tiret si non calculable. */
+export function formatSaved(o: Pick<ArchiveOverview, "archive_bytes" | "logical_bytes">): string {
+  const p = savedPercent(o);
+  return p === null ? "—" : `${p} %`;
+}
+
+/** Libellé de la réserve de secours (parité), pour les détails techniques. */
+export function formatReserve(o: Pick<ArchiveOverview, "parity_bytes" | "parity_percent">): string {
+  if (o.parity_bytes === 0) return "aucune";
+  return `${o.parity_percent.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+}
