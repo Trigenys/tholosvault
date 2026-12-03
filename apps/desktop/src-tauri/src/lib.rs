@@ -26,6 +26,8 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             commands::library_list,
             commands::library_add,
             commands::library_remove,
+            commands::folder_stats,
+            commands::archive_create,
         ])
 }
 

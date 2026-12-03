@@ -27,7 +27,8 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | Bibliothèque (recherche, tri, statut lisible / illisible, retrait) | fait |
 | Ouvrir une archive (sélecteur système, `.vault` / `.tholos`, ou chemin saisi) | fait |
 | Détail · en-tête (fichiers, tailles, ratio, parité, racine) et onglet Contenu (arborescence) | fait |
-| Vérifier, Créer, Réparer, Monter / Démonter | à faire |
+| Nouvelle archive (assistant 4 étapes : dossier, type de contenu, réserve de secours 3 / 5 / 10 %, récapitulatif ; création hors du fil de l'UI, ajout à la bibliothèque) | fait |
+| Vérifier, Réparer, Monter / Démonter | à faire |
 | Paramètres, Journal / Diagnostics, Onboarding pilote | à faire |
 
 ## Commandes Tauri
@@ -38,6 +39,8 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | `archive_overview(path)` | Bilan d'une archive, sans décompression | `Archive::summary` |
 | `list_entries(path)` | Table des fichiers (chemin, taille, morceaux, racine) | `Archive::files` |
 | `library_list` / `library_add(path)` / `library_remove(path)` | Bibliothèque persistée ; l'ajout ouvre l'archive d'abord, le retrait ne touche jamais au fichier | `Archive::open` |
+| `folder_stats(path)` | Fichiers et taille d'un dossier avant archivage | `scan_dir` |
+| `archive_create(request)` | Crée une archive (profil de contenu, réserve de secours), refuse d'écraser sans `replace`, puis l'ajoute à la bibliothèque | `ContentProfile::pack_options`, `pack_dir` |
 
 La bibliothèque est rangée dans le dossier de données de l'app (`library.json`, écriture atomique) ; elle ne
 contient que des chemins, les chiffres sont relus dans l'archive à chaque affichage. Un fichier illisible

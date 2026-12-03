@@ -417,3 +417,121 @@ input[type="search"] {
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
+
+/* Assistant « Nouvelle archive » (maquette, écran 3). */
+h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.steps {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+  flex-wrap: wrap;
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.steps .step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--field);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.steps li[aria-current="step"] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.steps li[aria-current="step"] .step-num {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.steps li.done .step-num {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.wizard-body {
+  max-width: 640px;
+}
+
+.choices {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices legend {
+  margin-bottom: 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.choices p {
+  margin: 0 0 4px;
+}
+
+.choice {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.choice:has(input:checked) {
+  border-color: var(--accent);
+}
+
+.choice input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.choice > span {
+  display: grid;
+  gap: 2px;
+}
+
+.recap {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  line-height: 1.7;
+  color: var(--soft);
+}
+
+.wizard-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  max-width: 640px;
+  margin-top: 24px;
+}
+
+.toolbar .mono {
+  margin-top: 0;
+}

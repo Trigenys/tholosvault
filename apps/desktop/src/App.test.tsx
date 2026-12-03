@@ -24,6 +24,10 @@ describe("App", () => {
     expect(screen.getByRole("heading", { name: "Mes archives" })).toBeInTheDocument();
     expect(await screen.findByText("Version 0.1.0")).toBeInTheDocument();
 
+    fireEvent.click(within(nav).getByRole("link", { name: "Nouvelle archive" }));
+    expect(screen.getByRole("heading", { name: "Nouvelle archive" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Étapes" })).toBeInTheDocument();
+
     fireEvent.click(within(nav).getByRole("link", { name: "Réglages" }));
     expect(screen.getByRole("heading", { name: "Réglages" })).toBeInTheDocument();
   });

@@ -320,6 +320,26 @@ fn write_archive(
     })
 }
 
+/// Contenu d'un dossier tel que `pack_dir` le prendrait : fichiers réguliers
+/// (liens symboliques ignorés) et taille totale. Sert au récapitulatif avant
+/// construction ; aucune lecture de contenu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DirStats {
+    pub files: u64,
+    pub bytes: u64,
+}
+
+/// Parcourt `root` comme `pack_dir` et renvoie le nombre de fichiers et leur taille.
+pub fn scan_dir(root: &Path) -> Result<DirStats> {
+    let mut stats = DirStats::default();
+    for (_, path) in collect_files(root)? {
+        let meta = fs::metadata(&path).map_err(|e| Error::io(&path, e))?;
+        stats.files += 1;
+        stats.bytes += meta.len();
+    }
+    Ok(stats)
+}
+
 /// Liste récursive des fichiers réguliers, chemins relatifs normalisés avec `/`,
 /// triés bytewise. Les liens symboliques et autres entrées sont ignorés.
 fn collect_files(root: &Path) -> Result<Vec<(String, PathBuf)>> {

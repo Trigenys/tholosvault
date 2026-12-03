@@ -2,11 +2,11 @@
 //! appelables depuis les tests. Les erreurs sont des messages en français,
 //! actionnables, affichés tels quels par l'UI.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tauri::State;
-use vault_core::{merkle, Archive};
+use vault_core::{merkle, pack_dir, scan_dir, Archive, ContentProfile};
 
 use crate::library::{Library, LibraryItem};
 
@@ -124,4 +124,116 @@ pub fn library_add(library: State<'_, Library>, path: String) -> Result<LibraryI
 #[tauri::command]
 pub fn library_remove(library: State<'_, Library>, path: String) -> Result<(), String> {
     library.remove(&path)
+}
+
+/// Contenu d'un dossier avant archivage (récapitulatif de l'assistant).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct FolderStats {
+    pub files: u64,
+    pub bytes: u64,
+}
+
+/// Compte les fichiers d'un dossier comme le ferait la construction.
+#[tauri::command]
+pub fn folder_stats(path: String) -> Result<FolderStats, String> {
+    let dir = source_dir(&path)?;
+    let s = scan_dir(&dir).map_err(|e| format!("impossible de parcourir « {path} » : {e}."))?;
+    Ok(FolderStats {
+        files: s.files,
+        bytes: s.bytes,
+    })
+}
+
+/// Demande de création d'une archive (assistant « Nouvelle archive »).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateRequest {
+    /// Dossier à archiver.
+    pub source: String,
+    /// Fichier d'archive à écrire.
+    pub dest: String,
+    /// Type de contenu (`mixed`, `documents`, `compressed`).
+    pub profile: String,
+    /// Réserve de secours, en % (3, 5 ou 10 dans l'app).
+    pub reserve_percent: u8,
+    /// Remplacer `dest` s'il existe (confirmé par la personne).
+    #[serde(default)]
+    pub replace: bool,
+}
+
+/// Résultat d'une création : bilan de construction et entrée de bibliothèque.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CreatedArchive {
+    pub files: u64,
+    pub input_bytes: u64,
+    pub archive_bytes: u64,
+    pub parity_bytes: u64,
+    pub item: LibraryItem,
+}
+
+fn source_dir(path: &str) -> Result<PathBuf, String> {
+    let dir = PathBuf::from(path);
+    if !dir.is_dir() {
+        return Err(format!(
+            "dossier introuvable : « {path} ». Choisissez un dossier existant."
+        ));
+    }
+    Ok(dir)
+}
+
+/// Construit l'archive (bloquant) ; partie sans état de `archive_create`.
+pub fn build_archive(req: &CreateRequest) -> Result<vault_core::PackSummary, String> {
+    let profile: ContentProfile = req.profile.parse()?;
+    let src = source_dir(&req.source)?;
+    let dest = PathBuf::from(&req.dest);
+    if dest.as_os_str().is_empty() {
+        return Err("choisissez où enregistrer l'archive.".into());
+    }
+    if dest.is_dir() {
+        return Err(format!(
+            "« {} » est un dossier : choisissez un nom de fichier pour l'archive.",
+            req.dest
+        ));
+    }
+    if dest.exists() && !req.replace {
+        return Err(format!(
+            "« {} » existe déjà. Choisissez un autre nom ou confirmez le remplacement.",
+            req.dest
+        ));
+    }
+    let stats =
+        scan_dir(&src).map_err(|e| format!("impossible de parcourir « {} » : {e}.", req.source))?;
+    if stats.files == 0 {
+        return Err(format!(
+            "le dossier « {} » ne contient aucun fichier à archiver.",
+            req.source
+        ));
+    }
+    pack_dir(&src, &dest, &profile.pack_options(req.reserve_percent)).map_err(|e| {
+        format!(
+            "la création de l'archive a échoué : {e}. Aucun fichier existant n'a été modifié ;              vérifiez la place disponible et les droits d'écriture, puis réessayez."
+        )
+    })
+}
+
+/// Crée une archive puis l'ajoute à la bibliothèque. La construction tourne
+/// hors du fil de l'UI ; un fichier existant n'est remplacé que sur demande,
+/// et seulement une fois la nouvelle archive complète (écriture atomique du cœur).
+#[tauri::command]
+pub async fn archive_create(
+    library: State<'_, Library>,
+    request: CreateRequest,
+) -> Result<CreatedArchive, String> {
+    let req = request.clone();
+    let summary = tauri::async_runtime::spawn_blocking(move || build_archive(&req))
+        .await
+        .map_err(|e| format!("la création de l'archive a été interrompue : {e}."))??;
+    let item = library.add(&request.dest)?;
+    Ok(CreatedArchive {
+        files: summary.files,
+        input_bytes: summary.input_bytes,
+        archive_bytes: summary.archive_bytes,
+        parity_bytes: summary.parity_bytes,
+        item,
+    })
 }

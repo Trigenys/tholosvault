@@ -19,6 +19,7 @@ pub mod format;
 pub mod merkle;
 pub mod parity;
 pub mod path;
+pub mod profile;
 pub mod reader;
 pub mod summary;
 pub mod writer;
@@ -29,9 +30,10 @@ pub use diff::{diff, ArchiveDiff, FileChange, FileDiff};
 pub use error::{Error, Result};
 pub use merkle::Hash;
 pub use parity::{Damage, Geometry, ParityOptions};
+pub use profile::{ContentProfile, RESERVE_CHOICES};
 pub use reader::{
     parse_archive_tables, read_trailer_tail, repair_file, scan_file, verify_chunk_frame, Archive,
     ArchiveTables, ChunkEntry, FileEntry, RepairReport, VerifyReport,
 };
 pub use summary::ArchiveSummary;
-pub use writer::{pack_dir, PackOptions, PackSummary};
+pub use writer::{pack_dir, scan_dir, DirStats, PackOptions, PackSummary};
