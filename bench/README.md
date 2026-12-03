@@ -72,10 +72,10 @@ champ `p99` de la métrique d'échantillons (`h3.find_ns`, `h4.mount_open_ns`). 
 ## Résultats
 
 `results/<profil>.json` (schéma `tholos-bench/1` : outil, hôte, corpus avec digests et validité, thèses,
-métriques avec p50/p99 quand il y a des échantillons, verdict `pass`), `results/<profil>.csv` (une ligne
+métriques avec p50/p95/p99 quand il y a des échantillons, verdict `pass`), `results/<profil>.csv` (une ligne
 par métrique) et `results/<profil>.samples.raw` (échantillons bruts, ignorés par git). Le résumé markdown
-est imprimé sur la sortie standard et, en CI, ajouté au résumé du job ; les JSON/CSV sont publiés en
-artefact `bench-ci-<os>` (ubuntu et windows : H4 mesure FUSE et WinFsp).
+est imprimé sur la sortie standard et, en CI, ajouté au résumé du job ; les JSON/CSV et échantillons bruts enregistrés sont publiés en
+artefact `bench-ci-<os>` depuis `bench/results/live-ci/` (distinct des instantanés historiques suivis dans Git) (ubuntu et windows : H4 mesure FUSE et WinFsp).
 
 Les temps mesurés sur un runner partagé sont bruités : les seuils bloquants portent sur des rapports
 (à BLAKE3, à zstd solide, entre deux tailles) ou des invariants, jamais sur une durée absolue.
@@ -92,3 +92,14 @@ Les temps mesurés sur un runner partagé sont bruités : les seuils bloquants p
   réel à ±2 points, etc.) ; un corpus hors bande fait échouer l'exécution (code 2).
 - Ajouter une métrique : la déclarer dans `config.json` **et** la produire dans `src/theses/` ; le contrat
   déclaré ↔ produit est vérifié à chaque exécution.
+
+## Provenance R&D (TV-RD-004)
+
+Le champ `tool.git_rev` contient désormais le SHA complet du commit du dépôt du banc.
+Un rapport historique peut encore porter un SHA court. Un SHA seul ne prouve pas l'absence de
+modifications locales : réserver les conclusions de référence aux builds propres et documenter
+la configuration, le compilateur, les versions des outils, le matériel et l'état des caches.
+Les percentiles bruts ne constituent pas une estimation robuste de la queue avec peu de mesures ;
+conserver le nombre d'échantillons et ne pas assimiler un p99 par tranches au p99 global.
+Le fichier `.samples.raw` couvre les latences effectivement enregistrées par les thèses, et non
+encore chaque répétition de toutes les métriques scalaires.

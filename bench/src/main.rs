@@ -91,7 +91,8 @@ fn detect_environment() -> Environment {
 
 fn git_rev() -> Option<String> {
     let out = Command::new("git")
-        .args(["rev-parse", "--short", "HEAD"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["rev-parse", "HEAD"])
         .output()
         .ok()?;
     out.status
