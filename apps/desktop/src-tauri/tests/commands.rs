@@ -243,3 +243,92 @@ fn unreadable_library_file_is_reported_not_overwritten() {
     assert!(library.add(&fx.archive()).is_err());
     assert_eq!(fs::read(&file).unwrap(), b"{ pas du json");
 }
+
+fn create_args(fx: &Fixture, dest: &Path, replace: bool) -> Value {
+    json!({ "request": {
+        "source": fx.dir.path().join("src").to_string_lossy(),
+        "dest": dest.to_string_lossy(),
+        "profile": "documents",
+        "reservePercent": 10,
+        "replace": replace,
+    }})
+}
+
+#[test]
+fn folder_stats_counts_the_source_folder() {
+    let fx = Fixture::new();
+    let src = fx.dir.path().join("src").to_string_lossy().into_owned();
+    let stats = commands::folder_stats(src.clone()).unwrap();
+    assert_eq!(stats.files, 3);
+    assert_eq!(stats.bytes, 20 + 2 * 300_000);
+
+    let window = main_window(&fx.library_file());
+    let value = invoke(&window, "folder_stats", json!({ "path": src })).unwrap();
+    assert_eq!(value["files"], 3);
+    let err = commands::folder_stats("/dossier/absent".into()).unwrap_err();
+    assert!(err.contains("dossier introuvable"), "{err}");
+}
+
+#[test]
+fn archive_create_builds_registers_and_refuses_to_overwrite() {
+    let fx = Fixture::new();
+    let dest = fx.dir.path().join("sortie").join("nouvelle.vault");
+    fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    let window = main_window(&fx.library_file());
+
+    let created = invoke(&window, "archive_create", create_args(&fx, &dest, false)).unwrap();
+    assert_eq!(created["files"], 3);
+    assert_eq!(created["input_bytes"], 20 + 2 * 300_000);
+    assert!(created["parity_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(created["item"]["name"], "nouvelle.vault");
+    assert!(created["item"]["error"].is_null());
+
+    // L'archive est lisible et porte le profil choisi.
+    let archive = Archive::open(&dest).unwrap();
+    assert_eq!(archive.summary().files, 3);
+    let listed = invoke(&window, "library_list", json!({})).unwrap();
+    assert_eq!(
+        listed.as_array().unwrap().len(),
+        1,
+        "ajoutée à la bibliothèque"
+    );
+
+    // Un fichier existant n'est pas écrasé sans confirmation.
+    let before = fs::read(&dest).unwrap();
+    let err = invoke(&window, "archive_create", create_args(&fx, &dest, false)).unwrap_err();
+    assert!(err.to_string().contains("existe déjà"), "{err}");
+    assert_eq!(fs::read(&dest).unwrap(), before);
+
+    // Remplacement confirmé : même contenu, même octets (construction déterministe),
+    // et pas de doublon dans la bibliothèque.
+    invoke(&window, "archive_create", create_args(&fx, &dest, true)).unwrap();
+    assert_eq!(fs::read(&dest).unwrap(), before);
+    let listed = invoke(&window, "library_list", json!({})).unwrap();
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn archive_create_explains_bad_requests() {
+    let fx = Fixture::new();
+    let dest = fx.dir.path().join("x.vault");
+    let src = fx.dir.path().join("src").to_string_lossy().into_owned();
+    let req = |source: &str, profile: &str, reserve: u8| commands::CreateRequest {
+        source: source.into(),
+        dest: dest.to_string_lossy().into_owned(),
+        profile: profile.into(),
+        reserve_percent: reserve,
+        replace: false,
+    };
+
+    let err = commands::build_archive(&req("/dossier/absent", "mixed", 5)).unwrap_err();
+    assert!(err.contains("dossier introuvable"), "{err}");
+    let err = commands::build_archive(&req(&src, "zip", 5)).unwrap_err();
+    assert!(err.contains("type de contenu inconnu"), "{err}");
+    let err = commands::build_archive(&req(&src, "mixed", 150)).unwrap_err();
+    assert!(err.contains("création de l'archive a échoué"), "{err}");
+    let empty = fx.dir.path().join("vide");
+    fs::create_dir_all(&empty).unwrap();
+    let err = commands::build_archive(&req(&empty.to_string_lossy(), "mixed", 5)).unwrap_err();
+    assert!(err.contains("aucun fichier"), "{err}");
+    assert!(!dest.exists(), "aucune archive laissée après un refus");
+}

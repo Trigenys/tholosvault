@@ -1,7 +1,7 @@
 // Appels typés vers les commandes Tauri (src-tauri/src/commands.rs).
 // Aucune logique de format ici : le cœur Rust répond, l'UI affiche.
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 
 export interface AppInfo {
   app_version: string;
@@ -58,6 +58,54 @@ export function libraryAdd(path: string): Promise<LibraryItem> {
 
 export function libraryRemove(path: string): Promise<void> {
   return invoke<void>("library_remove", { path });
+}
+
+export interface FolderStats {
+  files: number;
+  bytes: number;
+}
+
+/** Type de contenu (`vault_core::ContentProfile`). */
+export type ContentProfile = "mixed" | "documents" | "compressed";
+
+export interface CreateRequest {
+  source: string;
+  dest: string;
+  profile: ContentProfile;
+  reservePercent: number;
+  replace: boolean;
+}
+
+export interface CreatedArchive {
+  files: number;
+  input_bytes: number;
+  archive_bytes: number;
+  parity_bytes: number;
+  item: LibraryItem;
+}
+
+export function folderStats(path: string): Promise<FolderStats> {
+  return invoke<FolderStats>("folder_stats", { path });
+}
+
+export function archiveCreate(request: CreateRequest): Promise<CreatedArchive> {
+  return invoke<CreatedArchive>("archive_create", { request });
+}
+
+/** Sélecteur de dossier système ; `null` si la personne annule. */
+export async function pickFolder(): Promise<string | null> {
+  const selected = await open({ multiple: false, directory: true, title: "Choisir le dossier à archiver" });
+  return typeof selected === "string" ? selected : null;
+}
+
+/** Dialogue « Enregistrer sous » ; le système confirme lui-même un remplacement. */
+export async function pickArchiveDestination(defaultPath: string): Promise<string | null> {
+  const selected = await save({
+    title: "Enregistrer l'archive",
+    defaultPath,
+    filters: [{ name: "Archive tholosvault", extensions: ["vault"] }],
+  });
+  return typeof selected === "string" ? selected : null;
 }
 
 /** Sélecteur de fichier système ; `null` si la personne annule. */

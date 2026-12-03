@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { appInfo, errorMessage, type AppInfo } from "./lib/api";
 import ArchiveDetail from "./screens/ArchiveDetail";
 import Library from "./screens/Library";
+import NewArchive from "./screens/NewArchive";
 import Upcoming from "./screens/Upcoming";
 
 // Navigation et écrans : docs/produit/maquette-desktop.md.
@@ -15,11 +16,7 @@ const NAV: { id: Section; label: string }[] = [
   { id: "help", label: "Aide et support" },
 ];
 
-const UPCOMING: Record<Exclude<Section, "archives">, { title: string; text: string }> = {
-  create: {
-    title: "Nouvelle archive",
-    text: "Bientôt, vous pourrez transformer un dossier en archive en quatre étapes guidées.",
-  },
+const UPCOMING: Record<Exclude<Section, "archives" | "create">, { title: string; text: string }> = {
   settings: {
     title: "Réglages",
     text: "Bientôt, vous pourrez régler ici le composant d'ouverture, les performances et la vie privée.",
@@ -86,7 +83,8 @@ export default function App() {
           />
         )}
         {view.name === "detail" && <ArchiveDetail path={view.path} onBack={toArchives} />}
-        {(view.name === "create" || view.name === "settings" || view.name === "help") && (
+        {view.name === "create" && <NewArchive onOpen={(path) => setView({ name: "detail", path })} />}
+        {(view.name === "settings" || view.name === "help") && (
           <Upcoming {...UPCOMING[view.name]} />
         )}
       </main>

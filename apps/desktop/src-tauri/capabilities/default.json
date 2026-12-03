@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Droits de la fenêtre principale : noyau Tauri et sélecteur de fichiers (ouverture seule).",
+  "description": "Droits de la fenêtre principale : noyau Tauri et sélecteur de fichiers (ouvrir une archive, choisir un dossier, choisir où enregistrer).",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save"]
 }
