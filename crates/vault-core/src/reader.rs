@@ -875,7 +875,12 @@ fn parse_chunks(b: &[u8], count: u64) -> Result<Vec<ChunkEntry>> {
             detail: format!("{} octets pour {count} entrées", b.len()),
         });
     }
-    let mut out = Vec::with_capacity(count as usize);
+    let mut out = Vec::new();
+    out.try_reserve_exact(b.len() / format::CHUNK_ENTRY_LEN)
+        .map_err(|_| Error::MalformedSection {
+            section: "index morceaux",
+            detail: "allocation refusée".to_string(),
+        })?;
     for e in b.chunks_exact(format::CHUNK_ENTRY_LEN) {
         let mut hash = [0u8; 32];
         hash.copy_from_slice(&e[16..48]);
@@ -894,11 +899,18 @@ fn parse_files(b: &[u8], count: u64, chunk_count: usize) -> Result<Vec<FileEntry
         section: "table fichiers",
         detail,
     };
-    let mut out = Vec::with_capacity(count as usize);
+    // Even an empty path and a file without chunks require 46 bytes.
+    // Reject impossible counts before converting or allocating.
+    if count > (b.len() / 46) as u64 {
+        return Err(malformed("nombre de fichiers impossible".to_string()));
+    }
+    let mut out = Vec::new();
+    out.try_reserve_exact(count as usize)
+        .map_err(|_| malformed("allocation refusée".to_string()))?;
     let mut pos = 0usize;
     for n in 0..count {
         let need = |p: usize, k: usize| -> Result<()> {
-            if p + k > b.len() {
+            if k > b.len().saturating_sub(p) || p > b.len() {
                 Err(malformed(format!("entrée {n} tronquée")))
             } else {
                 Ok(())
@@ -919,8 +931,14 @@ fn parse_files(b: &[u8], count: u64, chunk_count: usize) -> Result<Vec<FileEntry
         pos += 32;
         let nchunks = format::u32_at(b, pos) as usize;
         pos += 4;
-        need(pos, nchunks * 4)?;
-        let mut chunks = Vec::with_capacity(nchunks);
+        let ref_bytes = nchunks
+            .checked_mul(4)
+            .ok_or_else(|| malformed("nombre de références impossible".to_string()))?;
+        need(pos, ref_bytes)?;
+        let mut chunks = Vec::new();
+        chunks
+            .try_reserve_exact(nchunks)
+            .map_err(|_| malformed("allocation des références refusée".to_string()))?;
         for i in 0..nchunks {
             let idx = format::u32_at(b, pos + i * 4);
             if idx as usize >= chunk_count {
@@ -930,7 +948,7 @@ fn parse_files(b: &[u8], count: u64, chunk_count: usize) -> Result<Vec<FileEntry
             }
             chunks.push(idx);
         }
-        pos += nchunks * 4;
+        pos += ref_bytes;
         if let Some(prev) = out.last() {
             let prev: &FileEntry = prev;
             if prev.path.as_bytes() >= path.as_bytes() {
@@ -955,13 +973,15 @@ fn parse_hash_table(b: &[u8], chunk_count: usize) -> Result<Vec<(Hash, u32)>> {
         section: "table hachage",
         detail,
     };
-    if b.len() != chunk_count * format::HASH_ENTRY_LEN {
+    if chunk_count.checked_mul(format::HASH_ENTRY_LEN) != Some(b.len()) {
         return Err(malformed(format!(
             "{} octets pour {chunk_count} morceaux",
             b.len()
         )));
     }
-    let mut out = Vec::with_capacity(chunk_count);
+    let mut out = Vec::new();
+    out.try_reserve_exact(chunk_count)
+        .map_err(|_| malformed("allocation refusée".to_string()))?;
     for e in b.chunks_exact(format::HASH_ENTRY_LEN) {
         let mut hash = [0u8; 32];
         hash.copy_from_slice(&e[0..32]);
@@ -981,7 +1001,22 @@ fn parse_hash_table(b: &[u8], chunk_count: usize) -> Result<Vec<(Hash, u32)>> {
 
 #[cfg(test)]
 mod tests {
-    use super::sample_indices;
+    use super::{parse_chunks, parse_files, parse_hash_table, sample_indices};
+
+    #[test]
+    fn impossible_counts_rejected_before_allocation() {
+        assert!(parse_files(&[], u64::MAX, 0).is_err());
+        assert!(parse_files(&[0; 46], 2, 0).is_err());
+        assert!(parse_chunks(&[], u64::MAX).is_err());
+        assert!(parse_hash_table(&[], usize::MAX).is_err());
+    }
+
+    #[test]
+    fn impossible_reference_count_rejected_before_allocation() {
+        let mut bytes = [0u8; 46];
+        bytes[42..46].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(parse_files(&bytes, 1, 0).is_err());
+    }
 
     #[test]
     fn sample_is_uniform_bounded_and_deterministic() {
