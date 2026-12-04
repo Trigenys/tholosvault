@@ -14,10 +14,10 @@ est vérifiable, et une archive abîmée se répare sans retéléchargement.
 
 | Promesse | Comment |
 |---|---|
-| **Lire sans extraire** | Chaque morceau est compressé à part et localisé par un index en clair lisible par mmap : un accès coûte une décompression de 128 KiB, pas de l'archive entière. |
-| **Dédupliquer sans configurer** | La découpe par contenu (FastCDC) coupe là où les données le décident. Deux versions d'un même dossier partagent leurs morceaux identiques. |
+| **Lire sans extraire** | Chaque morceau est compressé à part et localisé par un index en clair lisible par mmap : un accès ne décompresse que les morceaux concernés (128 KiB en moyenne avec le profil par défaut). |
+| **Dédupliquer sans configurer** | La découpe par contenu (FastCDC) coupe là où les données le décident. Les fichiers d'une archive partagent leurs morceaux identiques ; les frontières stables facilitent la comparaison entre versions. |
 | **Prouver l'intégrité** | Une empreinte BLAKE3 par morceau, une racine de Merkle par fichier et pour l'archive. Un octet abîmé est localisé au morceau près. |
-| **Réparer sur place** | 5 % de parité Reed-Solomon par défaut : les morceaux abîmés sont reconstruits depuis l'archive elle-même. |
+| **Réparer sans retélécharger** | Parité Reed-Solomon (5 % par défaut) : reconstruction dans la limite de la redondance disponible, par copie temporaire puis renommage. |
 | **Reproduire au bit près** | Même entrée, même archive. Deux `pack` du même dossier donnent le même fichier, donc la même racine. |
 
 Cibles prioritaires : bibliothèques de jeux solo, indé et rétro (mods, émulateurs), artefacts de CI et arbres
@@ -47,6 +47,25 @@ Le cœur Rust `vault-core` et le CLI `tholos` implémentent le format v1 :
 - `tholos diff` : aperçu du delta entre deux archives, à partir des tables seules (ADR-0009).
 
 Testé en CI sur Linux et Windows : format, clippy en mode strict, tests unitaires et d'intégration, build release.
+
+### Bibliothèque Rust — admission bornée et lecture sur snapshot
+
+Pour les consommateurs intégrant des packs (notamment Virtual Learn), `vault-core` propose un profil strict opt-in, distinct du lecteur historique :
+
+- `AdmissionLimits` : plafonds explicites pour l'archive, les tables, les références, les chemins, les fichiers et l'expansion ;
+- `BoundedArchive` : vue d'une tranche immuable ; `SnapshotArchive<R: Read + Seek>` : lecture des métadonnées à l'ouverture, puis des seules frames demandées, sans charger l'archive entière ;
+- validation de la disposition des sections, allocations de tables faillibles, décodage Zstandard borné à une frame et fenêtre explicite, contrôle BLAKE3 des morceaux et recalcul incrémental des racines Merkle ;
+- lecture vers un sink privé temporaire, sans montage, cache partagé ni réparation implicite.
+
+**Interopérabilité expérimentale :** le banc `snapshot_bridge` transmet un descripteur déjà ouvert entre Python et Rust (sans réouverture du chemin), via les abstractions standard `AsFd`/`AsHandle`. Il est testé sous Ubuntu et Windows dans la CI [47297990381](https://github.com/Trigenys/tholosvault/actions/runs/47297990381) ; voir [le protocole de laboratoire](docs/format/snapshot-bridge-lab.md).
+
+```bash
+cargo build --locked -p vault-core --example snapshot_bridge
+cargo build --locked -p vault-cli --bin tholos
+python crates/vault-core/tests/snapshot_bridge_lab.py
+```
+
+Ces interfaces sont implémentées et testées, mais ne constituent pas une qualification de sécurité globale : l'appelant doit fournir un snapshot privé authentifié, garantir sa stabilité, vérifier les signatures et les identités externes, abandonner toute sortie partielle et contrôler sa publication. Le profil strict borne la section de parité sans la qualifier ni la réparer. Pas de garantie RSS/CPU globale, d'ABI publique stable, de sandbox ni d'intégration Virtual Learn en production. Fuzzing instrumenté, mesures comparatives et qualification terrain restent à effectuer. Le format v1 demeure non figé.
 
 ## Démarrer
 
@@ -87,6 +106,7 @@ Toute la logique de format vit dans `vault-core`. Les applications sont des adap
 |---|---|
 | **Fait** | Format v1 (spécification en brouillon), CLI, parité et réparation, CI Linux et Windows, banc H1–H8, lecture par plage |
 | **Fait, débit à améliorer** | Montage FUSE (Linux) et WinFsp (Windows) ; récupération vérifiée par plages (`tholos fetch`) |
+| **Implémenté, tests CI réussis** | Admission bornée, Merkle incrémental, lecture sur snapshot et pont Python/Rust de laboratoire (#39, #74, #77, #82) ; interfaces de production et qualification globale à poursuivre |
 | **En cours** | Delta : aperçu `tholos diff` fait, transfert des seuls morceaux changés à venir ; application desktop (Tauri 2) |
 | **Programme R&D** | [CDC, réparation, flux, compression, système de fichiers](docs/recherche/programme-rd-tholos.md) : hypothèses réfutables, 90 jours, porte v2 |
 | **Plus tard** | Montage macOS (FSKit ou macFUSE), console web, site |
@@ -102,6 +122,10 @@ Tout ajout passe par un ADR dans [`docs/adr/`](docs/adr/).
 | [docs/produit/stack.md](docs/produit/stack.md) | Choix de stack par surface |
 | [docs/recherche/](docs/recherche/) | Rapport *Archives montables et compression prospective* : état de l'art, thèses H1–H8 |
 | [docs/recherche/programme-rd-tholos.md](docs/recherche/programme-rd-tholos.md) | Programme R&D : modèle de menace, cinq moteurs, backlog TV-RD |
+| [docs/format/untrusted-admission.md](docs/format/untrusted-admission.md) | Allocations faillibles et limites d'admission |
+| [docs/format/bounded-decoding.md](docs/format/bounded-decoding.md) | Décodage Zstandard borné et fenêtre effective |
+| [docs/format/bounded-admission.md](docs/format/bounded-admission.md) | Profil strict, Merkle et lecteur snapshot |
+| [docs/format/snapshot-bridge-lab.md](docs/format/snapshot-bridge-lab.md) | Banc interprocessus Python/Rust et limites |
 | [docs/engineering/lessons-learned.md](docs/engineering/lessons-learned.md) | Mémoire des incidents et leçons |
 | [docs/adr/](docs/adr/) | Décisions d'architecture |
 | [docs/engineering/releases.md](docs/engineering/releases.md) | Publier une version (Release Please, messages de commit) |
