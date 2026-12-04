@@ -147,6 +147,10 @@ jobs:
       - name: Recalcul des métriques dérivées
         if: ${{ !cancelled() && hashFiles('bench/results/live-ci/ci.json') != '' }}
         run: python bench/tools/verify_ratios.py bench/results/live-ci
+      - name: Corpus et comparaison CDC (profil ci)
+        run: |
+          cargo run -p vault-bench --bin tholos-bench --release --locked --quiet -- --cdc-corpus --profile ci --corpus-root bench/results/live-ci/cdc-corpus
+          cargo run -p vault-bench --bin cdc_compare --release --locked --quiet -- --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json --out bench/results/live-ci/cdc-comparison.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -158,4 +162,6 @@ jobs:
             bench/results/live-ci/repetitions.json
             bench/results/live-ci/provenance.json
             bench/results/live-ci/config.used.json
+            bench/results/live-ci/cdc-comparison.json
+            bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json
           if-no-files-found: error
