@@ -184,6 +184,15 @@ fn run(args: &Args) -> Result<bool> {
     };
     let samples = std::mem::take(&mut ctx.samples);
     report::write_outputs(&args.out, &rep, &samples)?;
+    let repetitions = serde_json::json!({
+        "schema": "tholos-bench-repetitions/1",
+        "profile": args.profile,
+        "series": ctx.repetitions
+    });
+    fs::write(
+        args.out.join("repetitions.json"),
+        serde_json::to_string_pretty(&repetitions)? + "\n",
+    )?;
     let md = report::summary_markdown(&rep);
     if let Some(p) = &args.summary_md {
         use std::io::Write;

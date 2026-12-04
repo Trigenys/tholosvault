@@ -59,6 +59,9 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
     let seeds = ctx.profile.parity_seeds;
     let bytes = ctx.profile.parity_bytes;
     let mut repaired = vec![0u64; SCENARIOS.len()];
+    let mut observations = Vec::new();
+    let mut build_observations = Vec::new();
+    let mut corpus_digests = Vec::new();
     let mut repair_ns = Vec::new();
     let mut build_ns_per_mib = Vec::new();
     let mut hash_ns_per_mib = Vec::new();
@@ -66,7 +69,8 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
 
     for seed in 0..seeds {
         let files = corpus::gen_parity(SEED + seed, bytes);
-        let (src, _) = corpus::materialize(ctx.work, "parity-src", &files)?;
+        let (src, digest) = corpus::materialize(ctx.work, "parity-src", &files)?;
+        corpus_digests.push(digest);
         for percent in [10u8, 5] {
             let opts = pack_opts(
                 LEVEL,
@@ -84,12 +88,19 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
                 let (ns, section) =
                     time_ns(|| parity::build_section(protected, &opts.parity, None));
                 section?;
+                let build_ns = ns;
                 build_ns_per_mib.push(ns * (1 << 20) / protected_len.max(1));
                 // Dénominateur du rapport : BLAKE3 mono-fil du même volume, mesuré dans
                 // les mêmes conditions (même buffer, même instant) que la construction.
                 let (ns, digest) = time_ns(|| blake3::hash(protected));
                 std::hint::black_box(digest);
                 hash_ns_per_mib.push(ns * (1 << 20) / protected_len.max(1));
+                build_observations.push(serde_json::json!({
+                    "seed": SEED + seed,
+                    "protected_bytes": protected_len,
+                    "build_ns": build_ns,
+                    "hash_ns": ns
+                }));
             }
             for (i, (name, p, kind, permille)) in SCENARIOS.iter().enumerate() {
                 if *p != percent {
@@ -104,6 +115,13 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
                     Ok(r) => r.verify_after.is_ok() && fs::read(&dmg)? == original,
                     Err(_) => false,
                 };
+                observations.push(serde_json::json!({
+                    "seed": SEED + seed,
+                    "damage_seed": SEED ^ (seed << 8) ^ i as u64,
+                    "scenario": name,
+                    "elapsed_ns": ns,
+                    "ok": ok
+                }));
                 if ok {
                     repaired[i] += 1;
                 }
@@ -114,6 +132,15 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
         }
     }
 
+    ctx.repetitions.insert(
+        "h5".into(),
+        serde_json::json!({
+            "corpus_bytes": bytes,
+            "corpus_digests": corpus_digests,
+            "build": build_observations,
+            "repair": observations
+        }),
+    );
     let mut out = Vec::new();
     for (i, (name, ..)) in SCENARIOS.iter().enumerate() {
         out.push(Measured::scalar(

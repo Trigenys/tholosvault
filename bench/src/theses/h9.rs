@@ -161,8 +161,8 @@ async fn root_mismatch_rejected(lab: &Lab) -> Result<f64> {
     Ok(if refused && clean { 1.0 } else { 0.0 })
 }
 
-/// Médiane du temps de `PASSES` téléchargements complets, en ns.
-async fn fetch_ns(lab: &Lab) -> Result<u64> {
+/// Temps des `PASSES` téléchargements complets, en ns, dans l'ordre.
+async fn fetch_ns(lab: &Lab) -> Result<Vec<u64>> {
     let mut ns = Vec::with_capacity(PASSES);
     for _ in 0..PASSES {
         lab.reset();
@@ -174,12 +174,12 @@ async fn fetch_ns(lab: &Lab) -> Result<u64> {
         }
     }
     lab.check_identical()?;
-    Ok(median(&ns))
+    Ok(ns)
 }
 
 /// `curl` parallèle : `CONNECTIONS` processus, une plage contiguë chacun,
 /// vers des fichiers séparés (le découpage le plus favorable à `curl`).
-fn curl_parallel_ns(lab: &Lab, work: &std::path::Path) -> Result<u64> {
+fn curl_parallel_ns(lab: &Lab, work: &std::path::Path) -> Result<Vec<u64>> {
     let len = lab.len();
     let part = len.div_ceil(CONNECTIONS as u64);
     let mut ns = Vec::with_capacity(PASSES);
@@ -217,13 +217,13 @@ fn curl_parallel_ns(lab: &Lab, work: &std::path::Path) -> Result<u64> {
         }
         ns.push(t.elapsed().as_nanos() as u64);
     }
-    Ok(median(&ns))
+    Ok(ns)
 }
 
 pub fn run(ctx: &mut Ctx) -> Result<Produced> {
     let bytes = ctx.profile.fetch_bytes;
     let files = corpus::gen_binary(SEED, bytes);
-    let (src, _) = corpus::materialize(ctx.work, "fetch-src", &files)?;
+    let (src, corpus_digest) = corpus::materialize(ctx.work, "fetch-src", &files)?;
     let (archive, _) = ctx.archive("fetch", &src, &pack_opts(LEVEL, ParityOptions::default()))?;
     let data = fs::read(&archive)?;
     let opened = Archive::open(&archive)?;
@@ -244,7 +244,7 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
         .enable_all()
         .build()
         .context("exécuteur tokio")?;
-    let out = rt.block_on(async move {
+    let (out, evidence) = rt.block_on(async move {
         let server = TestServer::start(data.clone()).await;
         let lab = Lab {
             server,
@@ -275,9 +275,19 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
             root_mismatch_rejected(&lab).await?,
         ));
 
+        let mut evidence = None;
         if has_curl {
-            let fetch = fetch_ns(&lab).await?;
-            let curl = curl_parallel_ns(&lab, &work)?;
+            let fetch_series = fetch_ns(&lab).await?;
+            let curl_series = curl_parallel_ns(&lab, &work)?;
+            let fetch = median(&fetch_series);
+            let curl = median(&curl_series);
+            evidence = Some(serde_json::json!({
+                "seed": SEED,
+                "corpus_digest": corpus_digest,
+                "archive_bytes": lab.len(),
+                "fetch_ns": fetch_series,
+                "curl_ns": curl_series
+            }));
             out.push(Measured::scalar(
                 "h9.fetch_s_per_gb",
                 s_per_gb(fetch, lab.len()),
@@ -293,7 +303,10 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
         }
         lab.reset();
         lab.server.abort();
-        Ok::<_, anyhow::Error>(out)
+        Ok::<_, anyhow::Error>((out, evidence))
     })?;
+    if let Some(evidence) = evidence {
+        ctx.repetitions.insert("h9".into(), evidence);
+    }
     Ok(out)
 }
