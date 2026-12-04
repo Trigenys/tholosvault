@@ -42,6 +42,38 @@ pub fn merkle_root(leaves: &[Hash]) -> Hash {
     level[0]
 }
 
+/// Racine compatible avec merkle_root, calculée sans allocation de tableau
+/// de feuilles. Une seule racine de sous-arbre par niveau, fusion gauche-droite.
+/// None si le nombre de feuilles dépasse la capacité de représentation.
+pub(crate) fn merkle_root_iter(leaves: impl Iterator<Item = Hash>) -> Option<Hash> {
+    fn parent(left: Hash, right: Hash) -> Hash {
+        let mut h = blake3::Hasher::new();
+        h.update(&[DOMAIN_NODE]);
+        h.update(&left);
+        h.update(&right);
+        *h.finalize().as_bytes()
+    }
+
+    let mut levels: [Option<Hash>; usize::BITS as usize] = [None; usize::BITS as usize];
+    for mut leaf in leaves {
+        let level = levels.iter().position(Option::is_none)?;
+        for slot in &mut levels[..level] {
+            leaf = parent(slot.take()?, leaf);
+        }
+        levels[level] = Some(leaf);
+    }
+    // Les sous-arbres les plus petits sont les plus à droite. Les feuilles
+    // impaires sont promues sans duplication, comme dans merkle_root.
+    let mut root = None;
+    for left in levels.into_iter().flatten() {
+        root = Some(match root {
+            Some(right) => parent(left, right),
+            None => left,
+        });
+    }
+    Some(root.unwrap_or_else(|| *blake3::hash(&[DOMAIN_EMPTY]).as_bytes()))
+}
+
 /// Feuille d'un fichier dans l'arbre d'archive : lie chemin, taille et racine.
 pub fn file_leaf(path: &str, size: u64, file_root: &Hash) -> Hash {
     let mut h = blake3::Hasher::new();
@@ -185,6 +217,20 @@ mod tests {
         let a = chunk_id(b"a");
         let b = chunk_id(b"b");
         assert_ne!(merkle_root(&[a, b]), merkle_root(&[b, a]));
+    }
+
+    #[test]
+    fn incremental_root_matches_reference() {
+        let leaves: Vec<Hash> = (0..1025u32)
+            .map(|n| chunk_id(&n.to_le_bytes()))
+            .collect();
+        for n in (0..=257).chain([511, 512, 513, 1023, 1024, 1025]) {
+            assert_eq!(
+                merkle_root_iter(leaves[..n].iter().copied()),
+                Some(merkle_root(&leaves[..n])),
+                "nombre de feuilles {n}"
+            );
+        }
     }
 
     #[test]

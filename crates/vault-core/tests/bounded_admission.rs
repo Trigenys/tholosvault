@@ -3,6 +3,7 @@ mod common;
 
 use std::fs;
 use vault_core::codec::DecodeLimits;
+use vault_core::format::{Trailer, TRAILER_COPIES, TRAILER_LEN};
 use vault_core::{AdmissionLimits, BoundedArchive};
 
 fn limits() -> AdmissionLimits {
@@ -112,4 +113,32 @@ fn bounded_reader_rejects_truncation_and_trailer_damage() {
     let last = damaged.len() - 1;
     damaged[last] ^= 1;
     assert!(BoundedArchive::open(&damaged, limits()).is_err());
+}
+
+#[test]
+fn bounded_reader_validates_merkle_roots_before_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("one"), b"small fixture").unwrap();
+    let (path, _) = common::pack(&src, "a.vault");
+    let bytes = fs::read(path).unwrap();
+    assert!(BoundedArchive::open(&bytes, limits()).is_ok());
+    let tail = bytes.len() - TRAILER_LEN * TRAILER_COPIES;
+    let trailer = Trailer::decode(&bytes[tail..tail + TRAILER_LEN]).unwrap();
+
+    // Fixture locale : vérifier que les racines sont bien contrôlées,
+    // indépendamment de la lecture effective des morceaux.
+    let mut wrong_file = bytes.clone();
+    let root = trailer.file_table_off as usize + 2 + "one".len() + 8;
+    wrong_file[root] ^= 1;
+    assert!(BoundedArchive::open(&wrong_file, limits()).is_err());
+
+    let mut wrong_archive = bytes;
+    let mut changed = trailer;
+    changed.archive_root[0] ^= 1;
+    for copy in wrong_archive[tail..].chunks_exact_mut(TRAILER_LEN) {
+        copy.copy_from_slice(&changed.encode());
+    }
+    assert!(BoundedArchive::open(&wrong_archive, limits()).is_err());
 }

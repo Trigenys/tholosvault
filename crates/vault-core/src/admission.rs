@@ -193,6 +193,21 @@ impl<'a> BoundedArchive<'a> {
                 "hachage index incohérent",
             )?;
         }
+        // Les racines décrivent l'ordre des références, pas seulement la
+        // présence de morceaux. Aucune allocation proportionnelle aux feuilles.
+        for file in &tables.files {
+            let root = merkle::merkle_root_iter(
+                file.chunks.iter().map(|&i| tables.chunks[i as usize].hash),
+            );
+            require(root == Some(file.root), "racine de fichier incohérente")?;
+        }
+        let root = merkle::merkle_root_iter(
+            tables
+                .files
+                .iter()
+                .map(|f| merkle::file_leaf(&f.path, f.size, &f.root)),
+        );
+        require(root == Some(trailer.archive_root), "racine archive incohérente")?;
         Ok(Self {
             bytes,
             tables,
