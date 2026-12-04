@@ -50,6 +50,18 @@ pub struct DecodeLimits {
     pub max_window_log: u32,
 }
 
+/// RFC 8878 §3.1.1.4 : fenêtre effective du profil, sans allocation.
+/// La taille de contenu est déjà vérifiée par zstd-safe.
+fn frame_window_size(frame: &[u8], content_size: u64) -> Option<u64> {
+    let descriptor = *frame.get(4)?;
+    if descriptor & 0x20 != 0 {
+        return Some(content_size);
+    }
+    let window = *frame.get(5)?;
+    let base = 1u64 << (10 + (window >> 3));
+    Some(base + (base / 8) * u64::from(window & 7))
+}
+
 /// Profil strict : une frame autonome avec taille connue, sans suffixe ni
 /// frame concaténée. Aucun changement de comportement du décodeur historique.
 pub fn decompress_bounded(
@@ -79,8 +91,14 @@ pub fn decompress_bounded(
     {
         return Err(invalid("frame non canonique ou taille incohérente"));
     }
-    // Le paramètre de fenêtre est effectivement appliqué par le décodeur
-    // streaming ; ne pas supposer que le mode one-shot possède cette garantie.
+    // Le plafond applicatif doit être vérifié même si zstd choisit un chemin
+    // interne qui n'alloue pas de tampon de fenêtre (ex. mono-segment).
+    let window = frame_window_size(frame, expected_len as u64)
+        .ok_or_else(|| invalid("descripteur de fenêtre absent"))?;
+    if window > (1u64 << limits.max_window_log) {
+        return Err(invalid("fenêtre zstd hors budget"));
+    }
+    // Défense en profondeur : conserver aussi le plafond du décodeur streaming.
     let mut decoder = zstd::stream::read::Decoder::with_buffer(frame).map_err(decode_error)?;
     decoder
         .window_log_max(limits.max_window_log)
@@ -175,6 +193,12 @@ mod tests {
         // Une frame mono-segment de 4 KiB exige une fenêtre de 4 KiB.
         let data = vec![7u8; 4096];
         let frame = compress(&data, 3).unwrap();
+        assert_ne!(frame[4] & 0x20, 0);
+        assert_eq!(frame_window_size(&frame, 4096), Some(4096));
+        assert_eq!(
+            decompress_bounded(&frame, data.len(), 0, limits()).unwrap(),
+            data
+        );
         assert!(decompress_bounded(
             &frame,
             data.len(),
@@ -185,6 +209,22 @@ mod tests {
             }
         )
         .is_err());
+    }
+
+    #[test]
+    fn frame_window_descriptor_boundaries() {
+        // RFC 8878: 10 + exponent, puis 1/8 de base par mantisse.
+        let mut header = [0x28, 0xb5, 0x2f, 0xfd, 0, 0];
+        for (byte, expected) in [(0, 1024), (7, 1920), (8, 2048), (17, 4608)] {
+            header[5] = byte;
+            assert_eq!(frame_window_size(&header, 17), Some(expected));
+        }
+        header[5] = 255;
+        assert_eq!(frame_window_size(&header, 17), Some(15u64 << 38));
+        assert_eq!(frame_window_size(&header[..5], 17), None);
+        header[4] = 0x20;
+        assert_eq!(frame_window_size(&header[..5], 4096), Some(4096));
+        assert_eq!(frame_window_size(&header[..4], 4096), None);
     }
 
     #[test]
