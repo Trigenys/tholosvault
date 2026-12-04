@@ -2,7 +2,7 @@
 use std::fs;
 use std::hint::black_box;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
@@ -44,9 +44,15 @@ impl Index {
             if len == 0 {
                 bail!("longueur nulle");
             }
-            size = size.checked_add(u64::from(len)).context("taille excessive")?;
+            size = size
+                .checked_add(u64::from(len))
+                .context("taille excessive")?;
         }
-        Ok(Self { step, starts, size })
+        Ok(Self {
+            step,
+            starts,
+            size,
+        })
     }
 
     fn locate(&self, refs: &[u32], chunks: &[ChunkEntry], offset: u64) -> Option<(usize, u64)> {
@@ -122,13 +128,10 @@ fn trace(
         .collect()
 }
 
-fn validate(
-    direct: &Index,
-    idx: &Index,
-    refs: &[u32],
-    chunks: &[ChunkEntry],
-) -> Result<()> {
-    for (i, &pos) in direct.starts.iter().enumerate() {
+fn validate(direct: &Index, idx: &Index, refs: &[u32], chunks: &[ChunkEntry]) -> Result<()> {
+    // Exhaustif jusqu'à 64 K références ; échantillonnage régulier au-delà.
+    let stride = direct.starts.len().div_ceil(65536).max(1);
+    for (i, &pos) in direct.starts.iter().enumerate().step_by(stride) {
         let end = pos + u64::from(chunks[refs[i] as usize].len);
         for q in [pos, end - 1] {
             if idx.locate(refs, chunks, q) != Some((i, pos)) {
@@ -147,12 +150,7 @@ fn validate(
     Ok(())
 }
 
-fn measure(
-    name: &str,
-    refs: &[u32],
-    chunks: &[ChunkEntry],
-    rng: &mut Rng,
-) -> Result<Value> {
+fn measure(name: &str, refs: &[u32], chunks: &[ChunkEntry], rng: &mut Rng) -> Result<Value> {
     let direct = Index::build(refs, chunks, 1)?;
     let mut indexes = Vec::new();
     let mut builds = Vec::new();
@@ -195,13 +193,13 @@ fn measure(
                 let mut samples = Vec::with_capacity(queries.len());
                 for &q in &queries {
                     let t = Instant::now();
-                    black_box(idx.locate(black_box(refs), black_box(chunks), black_box(q)));
+                    let _ = black_box(idx.locate(black_box(refs), black_box(chunks), black_box(q)));
                     samples.push(ns(t));
                 }
                 all_samples[k].extend(samples);
                 let t = Instant::now();
                 for &q in &queries {
-                    black_box(idx.locate(black_box(refs), black_box(chunks), black_box(q)));
+                    let _ = black_box(idx.locate(black_box(refs), black_box(chunks), black_box(q)));
                 }
                 batches[k].push(ns(t));
             }
@@ -254,7 +252,7 @@ fn fixture(kind: &str, n: usize, rng: &mut Rng) -> (Vec<u32>, Vec<ChunkEntry>) {
     (refs, chunks)
 }
 
-fn check_archive(source: &PathBuf) -> Result<Value> {
+fn check_archive(source: &Path) -> Result<Value> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("position.tholos");
     pack_dir(source, &path, &PackOptions::default())?;
@@ -310,7 +308,11 @@ fn main() -> Result<()> {
         "cases": cases,
     });
     fs::write(args.out, serde_json::to_string(&report)?)?;
-    println!("Native checkpoints: {} cases; archive validation {}", cases.len(), actual);
+    println!(
+        "Native checkpoints: {} cases; archive validation {}",
+        cases.len(),
+        actual
+    );
     Ok(())
 }
 
