@@ -3,6 +3,7 @@
 //! Codes de sortie : 0 toutes les métriques bloquantes passent ; 1 au moins
 //! une métrique bloquante échoue ; 2 configuration ou corpus invalide.
 
+mod cdc_corpus;
 mod corpus;
 mod measure;
 mod prng;
@@ -25,6 +26,9 @@ use theses::Ctx;
 #[derive(Parser)]
 #[command(name = "tholos-bench", about = "Banc des thèses H1–H8 de tholosvault")]
 struct Args {
+    /// Générer uniquement le corpus CDC v1, sans lancer les chronométrages.
+    #[arg(long)]
+    cdc_corpus: bool,
     /// Profil de la configuration (`ci` ou `full`).
     #[arg(long, default_value = "ci")]
     profile: String,
@@ -214,6 +218,15 @@ fn run(args: &Args) -> Result<bool> {
 
 fn main() -> ExitCode {
     let args = Args::parse();
+    if args.cdc_corpus {
+        return match cdc_corpus::generate(&args.corpus_root, &args.profile) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("erreur corpus CDC : {e:#}");
+                ExitCode::from(2)
+            }
+        };
+    }
     match run(&args) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),

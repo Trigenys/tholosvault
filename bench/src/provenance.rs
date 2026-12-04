@@ -187,6 +187,7 @@ mod tests {
     fn exact_config_bytes_are_preserved() {
         let dir = tempfile::tempdir().unwrap();
         let args = Args {
+            cdc_corpus: false,
             profile: "ci".into(),
             config: dir.path().join("input.json"),
             out: dir.path().to_path_buf(),
