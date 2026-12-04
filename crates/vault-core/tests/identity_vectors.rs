@@ -110,6 +110,8 @@ fn sample_manifest() -> Manifest {
             stored_len: 300,
             codec: 1,
         }],
+        // Sans section CODEC : le vecteur `manifest.sample` reste celui de TV-RD-003.
+        codec: None,
         signature: Some(b"reserve".to_vec()),
         unknown: vec![UnknownSection {
             kind: 0x0100,
