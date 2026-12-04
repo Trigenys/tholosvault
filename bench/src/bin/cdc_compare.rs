@@ -208,7 +208,10 @@ fn run(args: Args) -> Result<()> {
     let mut results = Vec::new();
     for case in &manifest.cases {
         if case.directory != format!("{}-{}", case.kind, case.seed)
-            || !case.directory.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            || !case
+                .directory
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
             || !seen.insert(case.directory.as_str())
             || case.files.len() != VARIANTS.len()
         {
