@@ -5,9 +5,7 @@ description = "Montage lecture seule d'une archive tholosvault : cœur agnostiqu
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-# fuser 0.18 et winfsp 0.13 sont en edition 2024 (MSRV 1.85) ; le reste du
-# workspace annonce 1.80. Voir README.md du crate.
-rust-version = "1.85"
+rust-version.workspace = true
 build = "build.rs"
 
 [features]

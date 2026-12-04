@@ -5,7 +5,7 @@ description = "Adaptateur HTTP (reqwest + rustls) pour vault-fetch : sonde HEAD/
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-rust-version = "1.85"
+rust-version.workspace = true
 
 [features]
 default = []

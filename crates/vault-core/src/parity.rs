@@ -83,7 +83,8 @@ impl ParityOptions {
         if self.percent > 100 {
             return Err(Error::BadParityParams("budget supérieur à 100 %"));
         }
-        if self.shard_size % 2 != 0 || !(MIN_SHARD_SIZE..=MAX_SHARD_SIZE).contains(&self.shard_size)
+        if !self.shard_size.is_multiple_of(2)
+            || !(MIN_SHARD_SIZE..=MAX_SHARD_SIZE).contains(&self.shard_size)
         {
             return Err(Error::BadParityParams(
                 "taille de shard hors plage (paire, 64 o à 1 MiB)",
@@ -391,7 +392,7 @@ const ENCODE_WORKING_SET: usize = 1 << 20;
 /// correspondante des shards de secours (vérifié par `slicing_is_exact`).
 fn slice_width(s: usize, k: usize, m: usize) -> usize {
     let mut w = s;
-    while w % 128 == 0 && (k + m) * w > ENCODE_WORKING_SET {
+    while w.is_multiple_of(128) && (k + m) * w > ENCODE_WORKING_SET {
         w /= 2;
     }
     w

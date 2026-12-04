@@ -5,7 +5,7 @@ description = "API HTTP en lecture seule (Axum) sur un répertoire d'archives .v
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-rust-version = "1.85"
+rust-version.workspace = true
 
 [[bin]]
 name = "tholos-api"
