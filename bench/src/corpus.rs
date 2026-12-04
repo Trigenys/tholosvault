@@ -1,11 +1,13 @@
 //! Corpus synthétique déterministe. Chaque catégorie est engendrée depuis une
 //! seed fixe ; la matérialisation sur disque est idempotente (empreinte BLAKE3
-//! posée à côté du répertoire, régénération seulement si elle diffère).
+//! posée à côté du répertoire, puis vérification des fichiers réellement présents).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 
 use crate::prng::Xorshift;
 
@@ -342,21 +344,129 @@ pub fn total_bytes(files: &Files) -> u64 {
     files.iter().map(|f| f.1.len() as u64).sum()
 }
 
-/// Écrit la catégorie sous `root/id` si son empreinte diffère de celle posée
-/// dans `root/id.digest`. Retourne le répertoire et l'empreinte.
+/// Le cache n'est pas une source de confiance : ne pas suivre les liens ni
+/// les points de réanalyse Windows (dont les jonctions).
+fn is_link(meta: &fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+fn metadata_if_present(path: &Path) -> Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| path.display().to_string()),
+    }
+}
+
+/// Comparaison exacte, par blocs de taille bornée, sans relire un fichier
+/// entier en mémoire. Les octets attendus viennent du générateur déterministe.
+fn same_bytes(path: &Path, expected: &[u8], meta: &fs::Metadata) -> Result<bool> {
+    if !meta.is_file() || meta.len() != expected.len() as u64 {
+        return Ok(false);
+    }
+    let mut file = fs::File::open(path)?;
+    let mut buf = [0u8; 64 * 1024];
+    for chunk in expected.chunks(buf.len()) {
+        match file.read_exact(&mut buf[..chunk.len()]) {
+            Ok(()) if &buf[..chunk.len()] == chunk => {}
+            Ok(()) => return Ok(false),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(false),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(file.read(&mut buf[..1])? == 0)
+}
+
+/// Vérifie aussi les chemins, les absences et les entrées supplémentaires.
+/// Les répertoires ne sont parcourus que s'ils font partie du corpus attendu.
+/// Le root est réservé au banc et ne doit pas être modifié concurremment.
+fn matches_corpus(dir: &Path, files: &Files) -> Result<bool> {
+    let Some(meta) = metadata_if_present(dir)? else {
+        return Ok(false);
+    };
+    if is_link(&meta) || !meta.is_dir() {
+        bail!("racine de corpus non ordinaire : {}", dir.display());
+    }
+    let mut expected = BTreeMap::new();
+    let mut directories = BTreeSet::new();
+    for (rel, bytes) in files {
+        let path = PathBuf::from(rel);
+        if expected.insert(path.clone(), bytes.as_slice()).is_some() {
+            bail!("chemin dupliqué dans le corpus : {rel}");
+        }
+        let mut parent = path.parent();
+        while let Some(p) = parent {
+            if p.as_os_str().is_empty() {
+                break;
+            }
+            directories.insert(p.to_path_buf());
+            parent = p.parent();
+        }
+    }
+    let mut pending = vec![PathBuf::new()];
+    while let Some(parent) = pending.pop() {
+        for entry in fs::read_dir(dir.join(&parent))? {
+            let entry = entry?;
+            let rel = parent.join(entry.file_name());
+            let meta = fs::symlink_metadata(entry.path())?;
+            if is_link(&meta) {
+                bail!("lien interdit dans le corpus : {}", rel.display());
+            }
+            if meta.is_dir() {
+                if !directories.remove(&rel) {
+                    return Ok(false);
+                }
+                pending.push(rel);
+            } else {
+                let Some(bytes) = expected.remove(&rel) else {
+                    return Ok(false);
+                };
+                if !same_bytes(&entry.path(), bytes, &meta)? {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(expected.is_empty() && directories.is_empty())
+}
+
+/// Écrit la catégorie sous `root/id`. L'empreinte latérale n'est qu'un indice
+/// de cache ; les octets et chemins réels sont vérifiés avant toute réutilisation.
+/// Ne change pas le calcul des digests historiques. Root privé, sans concurrence.
 pub fn materialize(root: &Path, id: &str, files: &Files) -> Result<(PathBuf, String)> {
     let dir = root.join(id);
     let digest_path = root.join(format!("{id}.digest"));
     let d = digest(files);
+    let marker = metadata_if_present(&digest_path)?;
+    if marker.as_ref().is_some_and(|m| is_link(m) || !m.is_file()) {
+        bail!("marqueur de corpus non ordinaire : {}", digest_path.display());
+    }
     let same = fs::read_to_string(&digest_path)
         .map(|s| s.trim() == d)
         .unwrap_or(false);
-    if same && dir.is_dir() {
+    let existing = metadata_if_present(&dir)?;
+    if existing.as_ref().is_some_and(|m| is_link(m) || !m.is_dir()) {
+        bail!("racine de corpus non ordinaire : {}", dir.display());
+    }
+    if same && matches_corpus(&dir, files)? {
         return Ok((dir, d));
     }
-    if dir.exists() {
+    if existing.is_some() {
         fs::remove_dir_all(&dir).with_context(|| dir.display().to_string())?;
     }
+    fs::create_dir_all(&dir)?;
     for (rel, data) in files {
         let p = dir.join(rel);
         if let Some(parent) = p.parent() {
@@ -364,7 +474,13 @@ pub fn materialize(root: &Path, id: &str, files: &Files) -> Result<(PathBuf, Str
         }
         fs::write(&p, data).with_context(|| p.display().to_string())?;
     }
-    fs::create_dir_all(root)?;
+    if !matches_corpus(&dir, files)? {
+        bail!("corpus matérialisé différent du générateur : {id}");
+    }
+    // Supprimer l'ancien marqueur plutôt que tronquer un éventuel lien dur.
+    if marker.is_some() {
+        fs::remove_file(&digest_path)?;
+    }
     fs::write(&digest_path, format!("{d}\n"))?;
     Ok((dir, d))
 }
@@ -403,6 +519,44 @@ mod tests {
         assert!(n >= 1);
         assert_ne!(e, data);
         assert!((e.len() as i64 - data.len() as i64).abs() < 2048);
+    }
+
+    #[test]
+    fn materialize_repairs_stale_cache_without_changing_digest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files = vec![
+            ("a.bin".to_string(), vec![1, 2, 3]),
+            ("nested/b.bin".to_string(), vec![4, 5]),
+        ];
+        let (dir, d) = materialize(tmp.path(), "sample", &files).unwrap();
+        for case in 0..5 {
+            match case {
+                0 => fs::write(dir.join("a.bin"), [9, 2, 3]).unwrap(),
+                1 => fs::remove_file(dir.join("nested/b.bin")).unwrap(),
+                2 => fs::write(dir.join("extra"), [7]).unwrap(),
+                3 => fs::create_dir(dir.join("unexpected")).unwrap(),
+                _ => fs::write(dir.join("a.bin"), [1, 2, 3, 4]).unwrap(),
+            }
+            assert!(!matches_corpus(&dir, &files).unwrap());
+            let (_, restored) = materialize(tmp.path(), "sample", &files).unwrap();
+            assert_eq!(restored, d);
+            assert!(matches_corpus(&dir, &files).unwrap());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn materialize_rejects_link_in_cached_corpus() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let files = vec![("a.bin".to_string(), vec![1, 2, 3])];
+        let outside = tmp.path().join("outside");
+        fs::write(&outside, [1, 2, 3]).unwrap();
+        let (dir, _) = materialize(tmp.path(), "sample", &files).unwrap();
+        fs::remove_file(dir.join("a.bin")).unwrap();
+        symlink(&outside, dir.join("a.bin")).unwrap();
+        assert!(materialize(tmp.path(), "sample", &files).is_err());
+        assert_eq!(fs::read(outside).unwrap(), vec![1, 2, 3]);
     }
 
     #[test]
