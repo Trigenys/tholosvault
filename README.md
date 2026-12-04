@@ -38,13 +38,20 @@ Le cœur Rust `vault-core` et le CLI `tholos` implémentent le format v1 :
   l'archive, en ne décompressant que les morceaux couverts.
 - `tholos repair` : reconstruction des morceaux abîmés par la parité, validée par des tests d'injection de
   corruptions ;
-- `tholos extract` : extraction sûre (aucune sortie hors du dossier cible).
+- `tholos extract` : extraction sûre (aucune sortie hors du dossier cible) ;
+- `tholos info` : résumé d'une archive à partir de ses tables, sans décompression ;
+- `tholos mount` : montage en lecture seule (FUSE sous Linux, WinFsp sous Windows) via `vault-mount` ;
+  débit encore sous la cible (ADR-0004, ADR-0007) ;
+- `tholos fetch` : récupération par plages alignées sur les morceaux, chaque morceau vérifié à l'arrivée,
+  reprise sans relire un octet déjà vérifié (ADR-0005) ; débit en cours de mesure (ADR-0008) ;
+- `tholos diff` : aperçu du delta entre deux archives, à partir des tables seules (ADR-0009).
 
 Testé en CI sur Linux et Windows : format, clippy en mode strict, tests unitaires et d'intégration, build release.
 
 ## Démarrer
 
-Prérequis : Rust stable (voir `rust-toolchain.toml`).
+Prérequis : Rust stable (voir `rust-toolchain.toml`). Version minimale (MSRV) : 1.80 pour `vault-core`,
+1.85 pour `vault-cli`, `vault-mount`, `vault-fetch`, `vault-fetch-http` et `vault-api`.
 
 ```bash
 cargo build --release -p vault-cli
@@ -62,9 +69,11 @@ La parité est encodée en parallèle (fonctionnalité `parallel` de `vault-core
 
 ## Format
 
-Le format est documenté et stable par version : [`docs/format/spec-v0.md`](docs/format/spec-v0.md)
-(détection) et [`docs/format/spec-v1.md`](docs/format/spec-v1.md) (parité et réparation). Une archive v0 se
-lit comme une archive v1 sans parité.
+Le format est documenté dans [`docs/format/spec-v0.md`](docs/format/spec-v0.md) (détection) et
+[`docs/format/spec-v1.md`](docs/format/spec-v1.md) (parité et réparation). Une archive v0 se lit comme une
+archive v1 sans parité. La v1 est implémentée, mais sa spécification reste un **brouillon non publié** : le
+format n'est pas encore figé. Le gel passera par des vecteurs de test de compatibilité multi-plateformes
+(TV-RD-001, TV-RD-030 du [programme R&D](docs/recherche/programme-rd-tholos.md)).
 
 ```text
 [en-tête 64 o][frames zstd…][index morceaux][table fichiers][table hachage][parité][trailer 128 o ×2]
@@ -76,11 +85,11 @@ Toute la logique de format vit dans `vault-core`. Les applications sont des adap
 
 | Étape | Contenu |
 |---|---|
-| **v1 (actuel)** | Format, CLI, parité et réparation, CI Linux et Windows |
-| **Prochaine** | Bench public H1–H8 (corpus, protocole, seuils bloquants), lecture par plage |
-| **Montage** | `vault-mount` : FUSE (Linux), WinFsp (Windows), FSKit ou macFUSE (macOS) |
-| **Delta** | Mise à jour entre deux versions en ne transférant que les morceaux changés |
-| **Surfaces** | Application desktop (Tauri 2), console web, site |
+| **Fait** | Format v1 (spécification en brouillon), CLI, parité et réparation, CI Linux et Windows, banc H1–H8, lecture par plage |
+| **Fait, débit à améliorer** | Montage FUSE (Linux) et WinFsp (Windows) ; récupération vérifiée par plages (`tholos fetch`) |
+| **En cours** | Delta : aperçu `tholos diff` fait, transfert des seuls morceaux changés à venir ; application desktop (Tauri 2) |
+| **Programme R&D** | [CDC, réparation, flux, compression, système de fichiers](docs/recherche/programme-rd-tholos.md) : hypothèses réfutables, 90 jours, porte v2 |
+| **Plus tard** | Montage macOS (FSKit ou macFUSE), console web, site |
 
 Hors périmètre déclaré : écriture en place au montage, décodage GPU, compression neuronale.
 Tout ajout passe par un ADR dans [`docs/adr/`](docs/adr/).
@@ -92,6 +101,7 @@ Tout ajout passe par un ADR dans [`docs/adr/`](docs/adr/).
 | [docs/produit/cadrage-surfaces.md](docs/produit/cadrage-surfaces.md) | Surfaces, parcours, matrice de fonctionnalités |
 | [docs/produit/stack.md](docs/produit/stack.md) | Choix de stack par surface |
 | [docs/recherche/](docs/recherche/) | Rapport *Archives montables et compression prospective* : état de l'art, thèses H1–H8 |
+| [docs/recherche/programme-rd-tholos.md](docs/recherche/programme-rd-tholos.md) | Programme R&D : modèle de menace, cinq moteurs, backlog TV-RD |
 | [docs/engineering/lessons-learned.md](docs/engineering/lessons-learned.md) | Mémoire des incidents et leçons |
 | [docs/adr/](docs/adr/) | Décisions d'architecture |
 | [docs/engineering/releases.md](docs/engineering/releases.md) | Publier une version (Release Please, messages de commit) |
@@ -102,8 +112,11 @@ Tout ajout passe par un ADR dans [`docs/adr/`](docs/adr/).
 crates/
   vault-core/      format : CDC, zstd, Merkle, parité, index (bibliothèque Rust)
   vault-cli/       binaire tholos
-  vault-mount/     adaptateurs FUSE / WinFsp / FSKit (à venir)
-apps/              desktop, landing, console web (à venir)
+  vault-mount/     montage FUSE (Linux) / WinFsp (Windows) ; macOS à venir
+  vault-fetch/     récupération vérifiée par plages, reprise (indépendante du transport)
+  vault-fetch-http/ transport HTTP(S) de vault-fetch
+  vault-api/       API HTTP en lecture seule (Axum)
+apps/              desktop (Tauri 2) ; landing, console web, mobile (à venir)
 bench/             banc des thèses H1–H8 : corpus synthétique, seuils bloquants, profil `ci` en CI
 docs/
 ```
