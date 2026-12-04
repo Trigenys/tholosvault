@@ -40,3 +40,7 @@ Journal en ajout seulement. Chaque session ajoute une entrée datée en fin de f
 ## 2026-12-04 — ST-07 : pont snapshot interprocessus (laboratoire)
 
 - #39/#74/#77 intégrées, vérification des SHA et preuves CI de PR ; banc Python/Rust sur descripteur hérité ajouté, sans ABI C ni nouvelle dépendance. Test multiplateforme dans CI AppFactory existante. Pas d'activation Virtual Learn ; qualification des droits, du manifeste, des limites de ressources et de la parité encore ouverte.
+
+## 2026-12-04 — Passation admission et streaming
+
+- Retour d'expérience release, acquis upstream, résultats descriptifs et pistes ouvertes dans `docs/recherche/interop-streaming-handoff.md`. Le consommateur conserve ZIP32 et le port agnostique ; la R&D Tholos se poursuit indépendamment. Pas de nouvelle ABI publique ni de validation terrain. Aucun chantier concurrent modifié.
