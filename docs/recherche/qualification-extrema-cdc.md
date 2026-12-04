@@ -2,8 +2,7 @@
 
 ## État de l'art
 
-- [DedupBench, CCECE 2023](https://ieeexplore.ieee.org/document/10288834) : harnais académique.
-- [Bjørner et al., Local Maximum Approach (2010)](https://www.microsoft.com/en-us/research/publication/190-content-dependent-chunking-for-differential-compression-the-local-maximum-approach/) : localité des maxima.
+- [DedupBench, sources épinglées](https://github.com/UWASL/dedup-bench/tree/8e2697cbf6332ac5da6dc615bfab82a720e820e4) : harnais académique.
 - [VectorCDC, arXiv:2508.05797](https://arxiv.org/abs/2508.05797) : accélération des variantes AE, RAM et MAXP.
 - [Benchmarking CDC, arXiv:2610.13704](https://arxiv.org/abs/2610.13704) : prépublication, calibration corrigée des horizons AE/RAM ; comparaison séparée des techniques de normalisation et des algorithmes.
 
@@ -24,7 +23,7 @@ checkout public Apache-2.0 déjà épinglé pour SeqCDC. Les appels
 utilisent une classe minimale, sans I/O ni constructeur de la suite
 universitaire. Deux compilations g++ avec char signé/non signé
 vérifient les 14 vecteurs, dont EOF, constantes et égalités, et
-les frontières des 56 fichiers. La branche ne vend pas de code amont.
+les frontières des 56 fichiers. Aucune copie des sources amont n'est intégrée au dépôt.
 Aucune modification de vault-core.
 
 Deux cibles 16/128 Kio et plafond 2*cible. AE-Max, AE-Min et RAM
@@ -60,3 +59,7 @@ python bench/tools/seqcdc/qualify_extrema.py --cpp .rd-upstream/dedup-bench \
   --comparison bench/results/live-ci/cdc-comparison.json \
   --out bench/results/live-ci/cdc-extrema.json
 ```
+
+## Résultats CI antérieurs à la résolution de conflit
+
+Run 47333335403, Ubuntu : 14 vecteurs et 56 fichiers validés, accord char signé/non signé. Moyennes holdout (octets), cible 16 Kio : AE-Max 16341,44 ; AE-Min 16362,69 ; RAM 16341,44 ; MAXP 16644,06. Cible 128 Kio : AE-Max, AE-Min et RAM 131072 ; MAXP 129720,74. Huit calibrations dans la tolérance de 5 %. Aucune preuve de débit ou de conformité SIMD. Nouvelle CI après synchronisation de main.

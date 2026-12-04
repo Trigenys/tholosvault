@@ -151,6 +151,21 @@ jobs:
         run: |
           cargo run -p vault-bench --bin tholos-bench --release --locked --quiet -- --cdc-corpus --profile ci --corpus-root bench/results/live-ci/cdc-corpus
           cargo run -p vault-bench --bin cdc_compare --release --locked --quiet -- --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json --out bench/results/live-ci/cdc-comparison.json
+      - name: H-CDC-B — granularité logique adaptative
+        run: cargo run -p vault-bench --bin cdc_hierarchy --release --locked --quiet -- --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json --out bench/results/live-ci/cdc-hierarchy.json
+      - name: Recettes de production et index adaptatif
+        run: |
+          cargo run -p vault-bench --bin recipe_export --release --locked --quiet -- --source bench/results/live-ci/cdc-corpus/cdc-v1/ci --out bench/results/live-ci/recipes-cdc.json
+          cargo run -p vault-bench --bin recipe_export --release --locked --quiet -- --source crates/vault-core/src --out bench/results/live-ci/recipes-core.json
+          python bench/tools/measure_adaptive_index.py --recipes bench/results/live-ci/recipes-cdc.json --out bench/results/live-ci/adaptive-index-cdc.json
+          python bench/tools/measure_adaptive_index.py --recipes bench/results/live-ci/recipes-core.json --out bench/results/live-ci/adaptive-index-core.json
+      - name: Comparaison Elias–Fano et checkpoints (pilote Python)
+        run: python bench/tools/ef_probe.py
+      - name: Qualification hybride Zstd sur recettes réelles
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          python bench/tools/measure_zstd_hybrid.py --recipes bench/results/live-ci/recipes-cdc.json --out bench/results/live-ci/zstd-hybrid-cdc.json
+          python bench/tools/measure_zstd_hybrid.py --recipes bench/results/live-ci/recipes-core.json --out bench/results/live-ci/zstd-hybrid-core.json
       - name: Sources SeqCDC universitaires épinglées
         if: matrix.os == 'ubuntu-latest'
         uses: actions/checkout@v4
@@ -187,5 +202,12 @@ jobs:
             bench/results/live-ci/seqcdc-qualification.json
             bench/results/live-ci/cdc-comparison.json
             bench/results/live-ci/cdc-extrema.json
+            bench/results/live-ci/cdc-hierarchy.json
+            bench/results/live-ci/recipes-cdc.json
+            bench/results/live-ci/recipes-core.json
+            bench/results/live-ci/adaptive-index-cdc.json
+            bench/results/live-ci/adaptive-index-core.json
+            bench/results/live-ci/zstd-hybrid-cdc.json
+            bench/results/live-ci/zstd-hybrid-core.json
             bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json
           if-no-files-found: error
