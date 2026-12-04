@@ -1,0 +1,498 @@
+//! Comparaison indépendante du format d'archive : fixe et FastCDC de production.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::hint::black_box;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Instant;
+
+use anyhow::{bail, Context, Result};
+use clap::Parser;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use vault_core::chunk::{split, ChunkParams};
+
+#[derive(Parser)]
+struct Args {
+    #[arg(long)]
+    manifest: PathBuf,
+    #[arg(long)]
+    out: PathBuf,
+    #[arg(long, default_value_t = 5)]
+    repetitions: usize,
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    schema: String,
+    profile: String,
+    cases: Vec<Case>,
+}
+
+#[derive(Deserialize)]
+struct Case {
+    directory: String,
+    kind: String,
+    seed: u64,
+    files: Vec<Entry>,
+    edits: Edits,
+}
+
+#[derive(Deserialize)]
+struct Edit {
+    at: usize,
+    bytes: usize,
+}
+
+#[derive(Deserialize)]
+struct MoveEdit {
+    from: usize,
+    to_base: usize,
+    to_after_removal: usize,
+    bytes: usize,
+}
+
+#[derive(Deserialize)]
+struct Edits {
+    #[serde(rename = "insert.bin")]
+    insert: Edit,
+    #[serde(rename = "delete.bin")]
+    delete: Edit,
+    #[serde(rename = "move.bin")]
+    moved: MoveEdit,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    path: String,
+    bytes: usize,
+    blake3: String,
+}
+
+const VARIANTS: [&str; 4] = ["base.bin", "insert.bin", "delete.bin", "move.bin"];
+const MAX_FILE: usize = 16 << 20;
+type ChunkKey = ([u8; 32], usize);
+type Index = BTreeSet<ChunkKey>;
+type Observation = (Vec<Range<usize>>, Vec<u64>);
+
+/// Région inchangée : intervalle de la base et position dans la variante.
+type Region = (Range<usize>, usize);
+
+fn unchanged_regions(
+    variant: &str,
+    base: &[u8],
+    bytes: &[u8],
+    edits: &Edits,
+) -> Result<Vec<Region>> {
+    let n = base.len();
+    let regions = match variant {
+        "insert.bin" => {
+            let e = &edits.insert;
+            if e.at > n || e.bytes == 0 || n.checked_add(e.bytes) != Some(bytes.len()) {
+                bail!("insertion incohérente");
+            }
+            vec![(0..e.at, 0), (e.at..n, e.at + e.bytes)]
+        }
+        "delete.bin" => {
+            let e = &edits.delete;
+            let end = e.at.checked_add(e.bytes).context("offset de suppression")?;
+            if end > n || e.bytes == 0 || n.checked_sub(e.bytes) != Some(bytes.len()) {
+                bail!("suppression incohérente");
+            }
+            vec![(0..e.at, 0), (end..n, e.at)]
+        }
+        "move.bin" => {
+            let e = &edits.moved;
+            let end = e
+                .from
+                .checked_add(e.bytes)
+                .context("offset de déplacement")?;
+            if e.bytes == 0
+                || end > e.to_base
+                || e.to_base > n
+                || e.to_base.checked_sub(e.bytes) != Some(e.to_after_removal)
+                || bytes.len() != n
+            {
+                bail!("déplacement incohérent");
+            }
+            vec![
+                (0..e.from, 0),
+                (end..e.to_base, e.from),
+                (e.from..end, e.to_after_removal),
+                (e.to_base..n, e.to_base),
+            ]
+        }
+        _ => bail!("variante sans édition"),
+    };
+    for (r, start) in &regions {
+        if base.get(r.clone()) != bytes.get(*start..*start + r.len()) {
+            bail!("région inchangée incompatible avec le manifeste");
+        }
+    }
+    Ok(regions)
+}
+
+/// Compare les frontières strictement intérieures de chaque région inchangée.
+/// Le décalage d'une insertion ou suppression est compensé avant comparaison.
+fn locality(base: &[Range<usize>], changed: &[Range<usize>], regions: &[Region]) -> Value {
+    let mut result = Vec::new();
+    for (region, start) in regions {
+        let a: BTreeSet<_> = base
+            .iter()
+            .map(|r| r.end)
+            .filter(|&end| region.start < end && end < region.end)
+            .map(|end| end - region.start)
+            .collect();
+        let b: BTreeSet<_> = changed
+            .iter()
+            .map(|r| r.end)
+            .filter(|&end| *start < end && end < *start + region.len())
+            .map(|end| end - *start)
+            .collect();
+        let last_difference = a.symmetric_difference(&b).last().copied();
+        let stable = a
+            .intersection(&b)
+            .copied()
+            .find(|&offset| last_difference.is_none_or(|last| offset > last));
+        result.push(json!({
+            "base_start": region.start,
+            "variant_start": start,
+            "bytes": region.len(),
+            "base_boundaries": a.len(),
+            "variant_boundaries": b.len(),
+            "matched_boundaries": a.intersection(&b).count(),
+            "lost_boundaries": a.difference(&b).count(),
+            "new_boundaries": b.difference(&a).count(),
+            "first_common_boundary_bytes": a.intersection(&b).next(),
+            "stable_suffix_boundary_bytes": stable
+        }));
+    }
+    json!({
+        "method": "interior-boundaries-after-coordinate-mapping/v1",
+        "regions": result
+    })
+}
+
+fn git(args: &[&str]) -> Option<String> {
+    let out = Command::new("git")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(args)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+fn provenance() -> Result<Value> {
+    let dirty = git(&["status", "--porcelain", "--untracked-files=normal"]);
+    let state = match dirty.as_deref() {
+        Some("") => "clean",
+        Some(_) => "dirty",
+        None => "unknown",
+    };
+    let executable = fs::read(std::env::current_exe()?)?;
+    Ok(json!({
+        "checkout_at_run": git(&["rev-parse", "HEAD"]),
+        "checkout_state_at_run": state,
+        "executable_blake3": blake3::hash(&executable).to_hex().to_string(),
+        "rustc_at_build": env!("THOLOS_BENCH_RUSTC"),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "logical_cpus_available": std::thread::available_parallelism().ok().map(|n| n.get()),
+        "ci_run_id": std::env::var("GITHUB_RUN_ID").ok(),
+        "ci_run_attempt": std::env::var("GITHUB_RUN_ATTEMPT").ok(),
+        "ci_sha": std::env::var("GITHUB_SHA").ok()
+    }))
+}
+
+#[derive(Clone, Copy)]
+enum Algorithm {
+    Fixed,
+    FastCdc,
+}
+
+impl Algorithm {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::FastCdc => "fastcdc-v2020-production",
+        }
+    }
+
+    fn ranges(self, bytes: &[u8], p: ChunkParams) -> Vec<Range<usize>> {
+        match self {
+            Self::Fixed => (0..bytes.len())
+                .step_by(p.avg as usize)
+                .map(|start| start..(start + p.avg as usize).min(bytes.len()))
+                .collect(),
+            Self::FastCdc => split(bytes, p),
+        }
+    }
+}
+
+fn validate_ranges(ranges: &[Range<usize>], len: usize, p: ChunkParams) -> Result<()> {
+    let mut end = 0;
+    for (i, range) in ranges.iter().enumerate() {
+        let n = range.len();
+        if range.start != end
+            || range.end > len
+            || n == 0
+            || n > p.max as usize
+            || (i + 1 < ranges.len() && n < p.min as usize)
+        {
+            bail!("frontières invalides");
+        }
+        end = range.end;
+    }
+    if end != len {
+        bail!("couverture incomplète");
+    }
+    Ok(())
+}
+
+fn keys(bytes: &[u8], ranges: &[Range<usize>]) -> Vec<ChunkKey> {
+    ranges
+        .iter()
+        .map(|r| (*blake3::hash(&bytes[r.clone()]).as_bytes(), r.len()))
+        .collect()
+}
+
+fn reuse(keys: &[ChunkKey], base: &Index) -> (usize, usize, usize) {
+    let logical = keys.iter().filter(|k| base.contains(*k)).map(|k| k.1).sum();
+    let unique: Index = keys.iter().copied().collect();
+    let unique_reused = unique.intersection(base).map(|k| k.1).sum();
+    let unique_total = unique.iter().map(|k| k.1).sum();
+    (logical, unique_reused, unique_total)
+}
+
+fn read_entry(root: &Path, entry: &Entry) -> Result<Vec<u8>> {
+    if !VARIANTS.contains(&entry.path.as_str()) || entry.bytes > MAX_FILE {
+        bail!("entrée corpus CDC invalide");
+    }
+    let path = root.join(&entry.path);
+    let meta = fs::symlink_metadata(&path)?;
+    if !meta.is_file() || meta.len() != entry.bytes as u64 {
+        bail!("taille ou type invalide : {}", path.display());
+    }
+    let bytes = fs::read(&path)?;
+    if bytes.len() != entry.bytes || blake3::hash(&bytes).to_hex().as_str() != entry.blake3 {
+        bail!("empreinte invalide : {}", path.display());
+    }
+    Ok(bytes)
+}
+
+fn summarize(
+    alg: Algorithm,
+    bytes: &[u8],
+    ranges: &[Range<usize>],
+    times: &[u64],
+    base: &Index,
+    p: ChunkParams,
+) -> Value {
+    let ids = keys(bytes, ranges);
+    let (logical, unique_reused, unique_total) = reuse(&ids, base);
+    let lengths: Vec<usize> = ranges.iter().map(|r| r.len()).collect();
+    let n = lengths.len();
+    let mean = bytes.len() as f64 / n.max(1) as f64;
+    let variance = lengths
+        .iter()
+        .map(|&len| (len as f64 - mean).powi(2))
+        .sum::<f64>()
+        / n.max(1) as f64;
+    let forced_or_natural_max = lengths.iter().filter(|&&len| len == p.max as usize).count();
+    let mut sorted = lengths.clone();
+    sorted.sort_unstable();
+    let p95 = if sorted.is_empty() {
+        None
+    } else {
+        Some(sorted[(95 * sorted.len()).div_ceil(100) - 1])
+    };
+    json!({
+        "algorithm": alg.name(),
+        "bytes": bytes.len(),
+        "chunk_count": n,
+        "mean_chunk_bytes": mean,
+        "variance_chunk_bytes_squared": variance,
+        "p95_chunk_bytes": p95,
+        "max_sized_chunks": forced_or_natural_max,
+        "end_offsets": ranges.iter().map(|r| r.end).collect::<Vec<_>>(),
+        "chunking_ns": times,
+        "logical_reused_bytes": logical,
+        "unique_reused_bytes": unique_reused,
+        "unique_total_bytes": unique_total
+    })
+}
+
+fn compare(bytes: &[u8], p: ChunkParams, reps: usize) -> Result<[Observation; 2]> {
+    let algorithms = [Algorithm::Fixed, Algorithm::FastCdc];
+    let expected = algorithms.map(|a| a.ranges(bytes, p));
+    for ranges in &expected {
+        validate_ranges(ranges, bytes.len(), p)?;
+    }
+    let mut times = [Vec::new(), Vec::new()];
+    for round in 0..reps {
+        for j in 0..2 {
+            let i = (j + round) % 2;
+            let start = Instant::now();
+            let ranges = black_box(algorithms[i].ranges(black_box(bytes), p));
+            times[i].push(start.elapsed().as_nanos() as u64);
+            if ranges != expected[i] {
+                bail!("découpage non déterministe");
+            }
+        }
+    }
+    let [a, b] = expected;
+    let [ta, tb] = times;
+    Ok([(a, ta), (b, tb)])
+}
+
+fn run(args: Args) -> Result<()> {
+    if !(1..=31).contains(&args.repetitions) {
+        bail!("répétitions attendues : 1 à 31");
+    }
+    let manifest_bytes = fs::read(&args.manifest)?;
+    let manifest: Manifest = serde_json::from_slice(&manifest_bytes)?;
+    if manifest.schema != "tholos-cdc-corpus/1" || manifest.cases.is_empty() {
+        bail!("manifeste CDC non pris en charge");
+    }
+    let root = args.manifest.parent().context("répertoire du manifeste")?;
+    let p = ChunkParams::default();
+    p.validate()?;
+    let provenance = provenance()?;
+    let mut seen = BTreeSet::new();
+    let mut results = Vec::new();
+    for case in &manifest.cases {
+        if case.directory != format!("{}-{}", case.kind, case.seed)
+            || !case
+                .directory
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            || !seen.insert(case.directory.as_str())
+            || case.files.len() != VARIANTS.len()
+        {
+            bail!("cas CDC invalide ou dupliqué");
+        }
+        let dir = root.join(&case.directory);
+        if !fs::symlink_metadata(&dir)?.is_dir() {
+            bail!("répertoire CDC invalide");
+        }
+        let mut bases = [Index::new(), Index::new()];
+        let mut base_bytes = Vec::new();
+        let mut base_ranges = [Vec::new(), Vec::new()];
+        for variant in VARIANTS {
+            let mut entries = case.files.iter().filter(|e| e.path == variant);
+            let entry = entries.next().context("variante manquante")?;
+            if entries.next().is_some() {
+                bail!("variante dupliquée");
+            }
+            let bytes = read_entry(&dir, entry)?;
+            let regions = if variant == "base.bin" {
+                None
+            } else {
+                Some(unchanged_regions(
+                    variant,
+                    &base_bytes,
+                    &bytes,
+                    &case.edits,
+                )?)
+            };
+            let comparisons = compare(&bytes, p, args.repetitions)?;
+            let mut observations = Vec::new();
+            for (i, (ranges, times)) in comparisons.iter().enumerate() {
+                if variant == "base.bin" {
+                    bases[i] = keys(&bytes, ranges).into_iter().collect();
+                    base_ranges[i] = ranges.clone();
+                }
+                let alg = [Algorithm::Fixed, Algorithm::FastCdc][i];
+                let mut observation = summarize(alg, &bytes, ranges, times, &bases[i], p);
+                observation["locality"] = regions
+                    .as_ref()
+                    .map_or(Value::Null, |r| locality(&base_ranges[i], ranges, r));
+                observations.push(observation);
+            }
+            if variant == "base.bin" {
+                base_bytes = bytes;
+            }
+            results.push(json!({
+                "case": case.directory,
+                "kind": case.kind,
+                "seed": case.seed,
+                "variant": variant,
+                "blake3": entry.blake3,
+                "observations": observations
+            }));
+        }
+    }
+    let doc = json!({
+        "schema": "tholos-cdc-comparison/1",
+        "manifest_blake3": blake3::hash(&manifest_bytes).to_hex().to_string(),
+        "profile": manifest.profile,
+        "parameters": {"min": p.min, "avg": p.avg, "max": p.max},
+        "repetitions": args.repetitions,
+        "cache_policy": "in-memory, OS cache uncontrolled",
+        "provenance": provenance,
+        "results": results
+    });
+    fs::write(&args.out, serde_json::to_string_pretty(&doc)?)?;
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    run(Args::parse())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coverage_and_determinism() {
+        let p = ChunkParams::default();
+        for len in [0, 1, p.min as usize, p.max as usize + 1] {
+            let bytes = vec![0; len];
+            let results = compare(&bytes, p, 2).unwrap();
+            assert!(results.iter().all(|(_, ns)| ns.len() == 2));
+            for (ranges, _) in results {
+                validate_ranges(&ranges, len, p).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn reuse_distinguishes_logical_and_unique_bytes() {
+        let a = ([1; 32], 10);
+        let b = ([2; 32], 20);
+        let base = BTreeSet::from([a]);
+        assert_eq!(reuse(&[a, a, b], &base), (20, 10, 30));
+    }
+
+    #[test]
+    fn shifted_boundaries_match_but_eof_does_not_count() {
+        let base = [0..4, 4..8, 8..12, 12..16];
+        let changed = [0..4, 4..10, 10..14, 14..18];
+        let result = locality(&base, &changed, &[(4..16, 6)]);
+        let r = &result["regions"][0];
+        assert_eq!(r["matched_boundaries"], 2);
+        assert_eq!(r["lost_boundaries"], 0);
+        assert_eq!(r["stable_suffix_boundary_bytes"], 4);
+    }
+
+    #[test]
+    fn no_common_boundary_is_not_zero_distance() {
+        let result = locality(&[0..4, 4..8], &[0..3, 3..8], &[(0..8, 0)]);
+        let r = &result["regions"][0];
+        assert_eq!(r["matched_boundaries"], 0);
+        assert!(r["stable_suffix_boundary_bytes"].is_null());
+    }
+
+    #[test]
+    fn rejects_gap() {
+        let p = ChunkParams::default();
+        let ranges = [0..p.min as usize, p.min as usize + 1..p.max as usize];
+        assert!(validate_ranges(&ranges, p.max as usize, p).is_err());
+    }
+}

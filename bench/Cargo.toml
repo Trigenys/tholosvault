@@ -1,5 +1,6 @@
 [package]
 name = "vault-bench"
+default-run = "tholos-bench"
 version = "0.1.0"
 description = "Bench public des thèses H1–H9 : corpus synthétique, protocole, seuils bloquants."
 publish = false
