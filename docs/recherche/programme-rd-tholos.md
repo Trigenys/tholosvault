@@ -228,7 +228,7 @@ erasure-coded archives*), si les mesures battent les bases.
 | TV-RD-007 | Packer d'extents v0 (glouton, 128 Kio–4 Mio, coût configurable) | `ChunkId` inchangé |
 | TV-RD-008 | Banc H9 v2 (serveur hors processus, 1/4/8 Gio, `tc netem`, Range/no-Range, ETag modifié, coupures) | bloquant pour toute revendication de débit |
 | TV-RD-009 | Machine à états du cache vérifié, vol unique, reprise après crash | aucun état ambigu |
-| TV-RD-010 | Fusion de plages (RTT vs surcharge) | tests d'intervalles chevauchants/adjacents |
+| TV-RD-010 | Fusion de plages (RTT vs surcharge) | tests d'intervalles chevauchants/adjacents ; fait : `vault_fetch::coalesce`, mesure dans [mesure-requetes.md](mesure-requetes.md) |
 | TV-RD-011 | Ordonnanceur Q0–Q3 | temps d'attente et échéances manquées mesurés |
 | TV-RD-012 | Lecteur partiel : `read_range` avec chunks récupérés à la demande | lecture avant hydratation complète |
 | TV-RD-013 | `frame_id` dans le sidecar | stable sur pack identique |

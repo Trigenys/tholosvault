@@ -10,6 +10,7 @@
 //! l'arrivée → bitmap persistée dans `<dest>.part` → reprise sans
 //! re-télécharger un octet déjà vérifié.
 
+pub mod coalesce;
 pub mod dest;
 pub mod error;
 mod fetcher;
@@ -25,6 +26,7 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 use vault_core::merkle::Hash;
 
+pub use coalesce::{coalesce, CoalesceParams};
 pub use error::{Error, Result};
 pub use fetcher::Fetcher;
 pub use file::{local_source, FileTransport};
