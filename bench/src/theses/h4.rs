@@ -220,6 +220,16 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
         core_cc.push(ns.iter().sum::<u64>());
         decode_ratio.push(dr.iter().sum::<f64>() / dr.len() as f64);
     }
+    ctx.repetitions.insert(
+        "h4_core".into(),
+        serde_json::json!({
+            "direct_ns": direct,
+            "core_ns": core,
+            "concurrent_ns": core_cc,
+            "decode_ratio": decode_ratio,
+            "threads": threads
+        }),
+    );
     let d = median(&direct);
     let mut out = vec![
         Measured::scalar("h4.core_read_ratio", d as f64 / median(&core) as f64),
@@ -291,6 +301,20 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
         mount_decode.push(stats.cache.decodes as f64 / chunks.max(1) as f64);
     }
     drop(archives);
+    ctx.repetitions.insert(
+        "h4_mount".into(),
+        serde_json::json!({
+            "direct_ns": direct_m,
+            "mount_ns": mount_ns,
+            "mount_one_thread_ns": mount1_ns,
+            "per_corpus": corpora.iter().zip(&per_corpus).map(|(c, (d, m))| {
+                serde_json::json!({"key": c.key, "direct_ns": d, "mount_ns": m})
+            }).collect::<Vec<_>>(),
+            "req_kib": req_kib,
+            "decode_ratio": mount_decode,
+            "content_ok": content_ok
+        }),
+    );
     let dm = median(&direct_m);
     out.push(Measured::scalar(
         "h4.mount_content_ok",

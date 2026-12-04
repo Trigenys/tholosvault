@@ -26,6 +26,7 @@ pub struct Ctx<'a> {
     /// Capacités de l'hôte : une thèse ne mesure que ce que l'hôte permet.
     pub env: &'a Environment,
     pub samples: Vec<Sample>,
+    pub repetitions: BTreeMap<String, serde_json::Value>,
     pub corpus_out: Vec<CorpusOut>,
     archives: BTreeMap<String, (PathBuf, PackSummary)>,
 }
@@ -45,6 +46,7 @@ impl<'a> Ctx<'a> {
             calib_ns_per_mib,
             env,
             samples: Vec::new(),
+            repetitions: BTreeMap::new(),
             corpus_out: Vec::new(),
             archives: BTreeMap::new(),
         }
