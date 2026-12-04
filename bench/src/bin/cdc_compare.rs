@@ -49,6 +49,7 @@ const VARIANTS: [&str; 4] = ["base.bin", "insert.bin", "delete.bin", "move.bin"]
 const MAX_FILE: usize = 16 << 20;
 type ChunkKey = ([u8; 32], usize);
 type Index = BTreeSet<ChunkKey>;
+type Observation = (Vec<Range<usize>>, Vec<u64>);
 
 #[derive(Clone, Copy)]
 enum Algorithm {
@@ -168,7 +169,7 @@ fn summarize(
     })
 }
 
-fn compare(bytes: &[u8], p: ChunkParams, reps: usize) -> Result<[(Vec<Range<usize>>, Vec<u64>); 2]> {
+fn compare(bytes: &[u8], p: ChunkParams, reps: usize) -> Result<[Observation; 2]> {
     let algorithms = [Algorithm::Fixed, Algorithm::FastCdc];
     let expected = algorithms.map(|a| a.ranges(bytes, p));
     for ranges in &expected {
