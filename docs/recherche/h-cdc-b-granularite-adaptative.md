@@ -58,8 +58,12 @@ Les valeurs 48/36/48 ne sont pas des tailles de structures réelles.
 4. Si aucun point Pareto utile ne survit aux mesures, documenter la
    réfutation ; aucune intégration production.
 
-La première tranche produit des observations sur corpus synthétique,
-sans CDC fin global ni exécution réseau. Il faut ensuite ajouter la
-référence fine globale, des workloads réels, la reconstruction complète
+La référence CDC fin global est également mesurée avec les mêmes profils :
+trames uniques manquantes, index et nombre de références logiques.
+Elle ne conserve pas les identités grossières et ne constitue pas un
+remplacement compatible. Comparer les coûts auxiliaires séparément,
+car les coûts de manifeste sont différents. La première tranche produit
+des observations sur corpus synthétique, sans exécution réseau. Il faut
+ensuite ajouter des workloads réels, la reconstruction complète
 et mesure des ressources, puis choisir un profil sans régler les seuils
 sur les mêmes données d'évaluation. Aucun chiffre de gain avant CI.

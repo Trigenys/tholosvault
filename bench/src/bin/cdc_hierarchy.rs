@@ -103,7 +103,7 @@ fn frame_cost(data: &[u8]) -> Result<u64> {
     Ok(zstd::bulk::compress(data, 3)?.len() as u64 + FRAME_BYTES)
 }
 
-fn index_base<'a>(base: &'a [u8], fine: ChunkParams) -> (BTreeSet<Key>, Index<'a>) {
+fn index_base(base: &[u8], fine: ChunkParams) -> (BTreeSet<Key>, Index<'_>) {
     let mut coarse = BTreeSet::new();
     let mut index = BTreeMap::new();
     for r in split(base, ChunkParams::default()) {
@@ -154,6 +154,35 @@ fn recipe(data: &[u8], fine: ChunkParams, index: &Index<'_>) -> Result<Cost> {
     Ok(cost)
 }
 
+fn global_fine(base: &[u8], changed: &[u8], fine: ChunkParams) -> Result<Value> {
+    let base_ids: BTreeSet<_> = split(base, fine)
+        .into_iter()
+        .map(|r| key(&base[r]))
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut wire = 0u64;
+    let mut missing = 0u64;
+    let mut chunks = 0u64;
+    for r in split(changed, fine) {
+        let bytes = &changed[r];
+        chunks += 1;
+        let id = key(bytes);
+        if !base_ids.contains(&id) && seen.insert(id) {
+            wire += frame_cost(bytes)?;
+            missing += bytes.len() as u64;
+        }
+    }
+    Ok(json!({
+        "wire_bytes_model": wire,
+        "missing_unique_bytes": missing,
+        "base_index_unique_entries": base_ids.len(),
+        "base_index_bytes_model": base_ids.len() as u64 * INDEX_ENTRY_BYTES,
+        "changed_chunk_occurrences": chunks,
+        "changed_reference_bytes_model": chunks * CHILD_REF_BYTES,
+        "preserves_coarse_identity": false
+    }))
+}
+
 fn compare(base: &[u8], changed: &[u8], fine: ChunkParams) -> Result<Value> {
     let (coarse, index) = index_base(base, fine);
     let mut seen = BTreeSet::new();
@@ -201,6 +230,7 @@ fn compare(base: &[u8], changed: &[u8], fine: ChunkParams) -> Result<Value> {
     }
     Ok(json!({
         "fine_avg": fine.avg,
+        "global_fine_reference": global_fine(base, changed, fine)?,
         "base_index_unique_entries": index.len(),
         "base_index_build_scan_bytes": coarse.iter().map(|p| p.1 as u64).sum::<u64>(),
         "missing_unique_coarse_bytes": missing,
@@ -312,8 +342,12 @@ mod tests {
     fn fine_reuse_checks_exact_content() {
         let data = vec![7; 256 * 1024];
         let (_, index) = index_base(&data, fine_params(8));
-        let cost = recipe(&data[..64 * 1024], fine_params(8), &index).unwrap();
-        assert_eq!(cost.reused, 64 * 1024);
+        let parent = split(&data, ChunkParams::default())
+            .into_iter()
+            .next()
+            .unwrap();
+        let cost = recipe(&data[parent.clone()], fine_params(8), &index).unwrap();
+        assert_eq!(cost.reused, parent.len() as u64);
         assert!(cost.decode > 0);
     }
 
