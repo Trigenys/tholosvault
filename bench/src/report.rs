@@ -160,8 +160,26 @@ pub struct Measured {
     pub id: String,
     pub value: f64,
     pub p50: Option<f64>,
+    pub p95: Option<f64>,
     pub p99: Option<f64>,
     pub samples: u64,
+}
+
+#[cfg(test)]
+mod sample_tests {
+    use super::*;
+
+    #[test]
+    fn sampled_percentiles_and_scalar_are_distinct() {
+        let values: Vec<u64> = (1..=100).rev().collect();
+        let metric = Measured::from_samples("test", &values, 42.0);
+        assert_eq!(metric.p50, Some(50.0));
+        assert_eq!(metric.p95, Some(95.0));
+        assert_eq!(metric.p99, Some(99.0));
+        assert_eq!(metric.samples, 100);
+        assert_eq!(metric.value, 42.0);
+        assert_eq!(Measured::scalar("test", 1.0).p95, None);
+    }
 }
 
 impl Measured {
@@ -170,6 +188,7 @@ impl Measured {
             id: id.to_string(),
             value,
             p50: None,
+            p95: None,
             p99: None,
             samples: 1,
         }
@@ -182,6 +201,7 @@ impl Measured {
             id: id.to_string(),
             value,
             p50: Some(crate::measure::percentile(ns, 50.0) as f64),
+            p95: Some(crate::measure::percentile(ns, 95.0) as f64),
             p99: Some(crate::measure::percentile(ns, 99.0) as f64),
             samples: ns.len() as u64,
         }
@@ -194,6 +214,7 @@ pub struct MetricOut {
     pub value: f64,
     pub unit: String,
     pub p50: Option<f64>,
+    pub p95: Option<f64>,
     pub p99: Option<f64>,
     pub samples: u64,
     pub threshold: Option<Threshold>,
@@ -330,6 +351,7 @@ pub fn evaluate(
                         value: f64::NAN,
                         unit: ms.unit.clone(),
                         p50: None,
+                        p95: None,
                         p99: None,
                         samples: 0,
                         threshold: ms.threshold.clone(),
@@ -357,6 +379,7 @@ pub fn evaluate(
                 value: m.value,
                 unit: ms.unit.clone(),
                 p50: m.p50,
+                p95: m.p95,
                 p99: m.p99,
                 samples: m.samples,
                 threshold: ms.threshold.clone(),
@@ -418,7 +441,7 @@ pub fn write_outputs(dir: &Path, report: &Report, samples: &[Sample]) -> Result<
         serde_json::to_string_pretty(report)? + "\n",
     )?;
     let mut csv =
-        String::from("profile,thesis,metric,value,unit,p50,p99,op,threshold,blocking,pass\n");
+        String::from("profile,thesis,metric,value,unit,p50,p99,op,threshold,blocking,pass,p95\n");
     for t in &report.theses {
         for m in &t.metrics {
             let (op, thr) = m
@@ -427,7 +450,7 @@ pub fn write_outputs(dir: &Path, report: &Report, samples: &[Sample]) -> Result<
                 .map(|t| (t.op.clone(), t.value.to_string()))
                 .unwrap_or_default();
             csv.push_str(&format!(
-                "{},{},{},{},{},{},{},{},{},{},{}\n",
+                "{},{},{},{},{},{},{},{},{},{},{},{}\n",
                 report.profile,
                 t.id,
                 m.id,
@@ -443,6 +466,7 @@ pub fn write_outputs(dir: &Path, report: &Report, samples: &[Sample]) -> Result<
                 thr,
                 m.blocking,
                 m.pass.map(|v| v.to_string()).unwrap_or_default(),
+                m.p95.map(|v| v.to_string()).unwrap_or_default(),
             ));
         }
     }

@@ -131,13 +131,15 @@ jobs:
       - name: WinFsp (H4 mesure un montage réel)
         if: matrix.os == 'windows-latest'
         run: choco install winfsp --version=2.2.26323 -y --no-progress
-      - name: Thèses H1–H8, profil ci (seuils bloquants, montage exigé)
+      - name: Thèses H1–H9, profil ci (seuils bloquants, montage exigé)
         shell: bash
-        run: cargo run -p vault-bench --release --locked --quiet -- --profile ci --require-env mount --out bench/results --summary-md "$GITHUB_STEP_SUMMARY"
+        run: cargo run -p vault-bench --release --locked --quiet -- --profile ci --require-env mount --out bench/results/live-ci --summary-md "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bench-ci-${{ matrix.os }}
           path: |
-            bench/results/ci.json
-            bench/results/ci.csv
+            bench/results/live-ci/ci.json
+            bench/results/live-ci/ci.csv
+            bench/results/live-ci/ci.samples.raw
+          if-no-files-found: error
