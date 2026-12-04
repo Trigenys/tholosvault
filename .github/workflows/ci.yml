@@ -142,4 +142,6 @@ jobs:
             bench/results/live-ci/ci.json
             bench/results/live-ci/ci.csv
             bench/results/live-ci/ci.samples.raw
+            bench/results/live-ci/provenance.json
+            bench/results/live-ci/config.used.json
           if-no-files-found: error

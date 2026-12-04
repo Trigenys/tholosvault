@@ -6,6 +6,7 @@
 mod corpus;
 mod measure;
 mod prng;
+mod provenance;
 mod report;
 mod theses;
 
@@ -102,7 +103,7 @@ fn git_rev() -> Option<String> {
 
 /// `Ok(true)` si tout passe, `Ok(false)` si une métrique bloquante échoue.
 fn run(args: &Args) -> Result<bool> {
-    let cfg = report::load_config(&args.config)?;
+    let (cfg, config_bytes) = report::load_config(&args.config)?;
     let profile = cfg
         .profiles
         .get(&args.profile)
@@ -113,6 +114,7 @@ fn run(args: &Args) -> Result<bool> {
         .context("répertoire de travail")?;
     fs::create_dir_all(&args.corpus_root)?;
 
+    provenance::write(&args.out, &config_bytes, args)?;
     let env = detect_environment();
     for cap in &args.require_env {
         if !env.has(cap) {
