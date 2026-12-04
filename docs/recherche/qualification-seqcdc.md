@@ -31,3 +31,23 @@ et le nombre de flux sont un choix de première qualification, non une
 preuve de robustesse statistique. La calibration s'exécute sur le
 C++ scalaire et ne mesure pas le débit, ni la version SIMD. L'artefact
 CI doit être examiné avant d'intégrer un candidat au comparateur.
+
+## Intégration expérimentale au comparateur
+
+La CI du commit be5e9ae a effectivement compilé les méthodes C++ épinglées
+et la bibliothèque Rust amont. Les deux vecteurs de divergence ont été
+confirmés. Les moyennes holdout publiées dans les logs sont 16152,646983
+octets (16 Kio) et 135300,129032 octets (128 Kio), dans la tolérance 5 %.
+
+Un candidat scalaire Rust spécifique au banc reprend la sémantique
+croissante de SeqCDC décrite dans la publication et vérifiée contre
+le code C++ Apache-2.0 de DedupBench. Il n'est pas le port MIT évalué
+plus haut. Le profil de 128 Kio sélectionné est min 65536, max 262144,
+seuil 7, déclencheur 100, saut 128. Le comparateur chronomètre trois
+candidats avec le même protocole et exporte les frontières et métriques
+sur le même corpus. Le vérificateur Ubuntu exige le profil sélectionné
+par calibration et l'égalité de toutes les frontières de 56 fichiers
+avec le pilote C++ original. Windows exécute le candidat et les tests,
+mais ne compile pas le pilote C++ amont dans cette CI. Aucun classement
+de débit avant qualification de ces mesures ; pas de SIMD ni modification
+du format ou du moteur de production.

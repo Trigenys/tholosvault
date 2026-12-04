@@ -1,4 +1,4 @@
-//! Comparaison indépendante du format d'archive : fixe et FastCDC de production.
+//! Comparaison indépendante du format : fixe, FastCDC et SeqCDC scalaire expérimental.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -76,6 +76,65 @@ const MAX_FILE: usize = 16 << 20;
 type ChunkKey = ([u8; 32], usize);
 type Index = BTreeSet<ChunkKey>;
 type Observation = (Vec<Range<usize>>, Vec<u64>);
+
+// Profil sélectionné par calibration indépendante (#87). La CI vérifie
+// également la conformité avec les méthodes originales de DedupBench.
+const SEQ_THRESHOLD: usize = 7;
+const SEQ_TRIGGER: usize = 100;
+const SEQ_JUMP: usize = 128;
+
+fn seq_cutpoint(
+    data: &[u8],
+    min: usize,
+    max: usize,
+    threshold: usize,
+    trigger: usize,
+    jump: usize,
+) -> usize {
+    let end = data.len().min(max);
+    let mut i = min;
+    let mut rising = 0;
+    let mut opposing = 0;
+    while i < end {
+        match data[i].cmp(&data[i - 1]) {
+            std::cmp::Ordering::Equal => {}
+            std::cmp::Ordering::Greater => {
+                rising += 1;
+                if rising == threshold {
+                    return i;
+                }
+            }
+            std::cmp::Ordering::Less => {
+                rising = 0;
+                opposing += 1;
+                if opposing == trigger {
+                    opposing = 0;
+                    i += jump;
+                }
+            }
+        }
+        i += 1;
+    }
+    end
+}
+
+fn seq_ranges(data: &[u8], p: ChunkParams) -> Vec<Range<usize>> {
+    let mut ranges = Vec::new();
+    let mut start = 0;
+    while start < data.len() {
+        let n = seq_cutpoint(
+            &data[start..],
+            p.min as usize,
+            p.max as usize,
+            SEQ_THRESHOLD,
+            SEQ_TRIGGER,
+            SEQ_JUMP,
+        );
+        ranges.push(start..start + n);
+        start += n;
+    }
+    ranges
+}
 
 /// Région inchangée : intervalle de la base et position dans la variante.
 type Region = (Range<usize>, usize);
@@ -213,6 +272,7 @@ fn provenance() -> Result<Value> {
 enum Algorithm {
     Fixed,
     FastCdc,
+    SeqScalar,
 }
 
 impl Algorithm {
@@ -220,6 +280,7 @@ impl Algorithm {
         match self {
             Self::Fixed => "fixed",
             Self::FastCdc => "fastcdc-v2020-production",
+            Self::SeqScalar => "seqcdc-scalar-rust-candidate",
         }
     }
 
@@ -230,6 +291,7 @@ impl Algorithm {
                 .map(|start| start..(start + p.avg as usize).min(bytes.len()))
                 .collect(),
             Self::FastCdc => split(bytes, p),
+            Self::SeqScalar => seq_ranges(bytes, p),
         }
     }
 }
@@ -327,16 +389,18 @@ fn summarize(
     })
 }
 
-fn compare(bytes: &[u8], p: ChunkParams, reps: usize) -> Result<[Observation; 2]> {
-    let algorithms = [Algorithm::Fixed, Algorithm::FastCdc];
+const ALGORITHMS: [Algorithm; 3] = [Algorithm::Fixed, Algorithm::FastCdc, Algorithm::SeqScalar];
+
+fn compare(bytes: &[u8], p: ChunkParams, reps: usize) -> Result<[Observation; 3]> {
+    let algorithms = ALGORITHMS;
     let expected = algorithms.map(|a| a.ranges(bytes, p));
     for ranges in &expected {
         validate_ranges(ranges, bytes.len(), p)?;
     }
-    let mut times = [Vec::new(), Vec::new()];
+    let mut times = [Vec::new(), Vec::new(), Vec::new()];
     for round in 0..reps {
-        for j in 0..2 {
-            let i = (j + round) % 2;
+        for j in 0..algorithms.len() {
+            let i = (j + round) % algorithms.len();
             let start = Instant::now();
             let ranges = black_box(algorithms[i].ranges(black_box(bytes), p));
             times[i].push(start.elapsed().as_nanos() as u64);
@@ -345,9 +409,9 @@ fn compare(bytes: &[u8], p: ChunkParams, reps: usize) -> Result<[Observation; 2]
             }
         }
     }
-    let [a, b] = expected;
-    let [ta, tb] = times;
-    Ok([(a, ta), (b, tb)])
+    let [a, b, c] = expected;
+    let [ta, tb, tc] = times;
+    Ok([(a, ta), (b, tb), (c, tc)])
 }
 
 fn run(args: Args) -> Result<()> {
@@ -380,9 +444,9 @@ fn run(args: Args) -> Result<()> {
         if !fs::symlink_metadata(&dir)?.is_dir() {
             bail!("répertoire CDC invalide");
         }
-        let mut bases = [Index::new(), Index::new()];
+        let mut bases = [Index::new(), Index::new(), Index::new()];
         let mut base_bytes = Vec::new();
-        let mut base_ranges = [Vec::new(), Vec::new()];
+        let mut base_ranges = [Vec::new(), Vec::new(), Vec::new()];
         for variant in VARIANTS {
             let mut entries = case.files.iter().filter(|e| e.path == variant);
             let entry = entries.next().context("variante manquante")?;
@@ -407,7 +471,7 @@ fn run(args: Args) -> Result<()> {
                     bases[i] = keys(&bytes, ranges).into_iter().collect();
                     base_ranges[i] = ranges.clone();
                 }
-                let alg = [Algorithm::Fixed, Algorithm::FastCdc][i];
+                let alg = ALGORITHMS[i];
                 let mut observation = summarize(alg, &bytes, ranges, times, &bases[i], p);
                 observation["locality"] = regions
                     .as_ref()
@@ -432,6 +496,13 @@ fn run(args: Args) -> Result<()> {
         "manifest_blake3": blake3::hash(&manifest_bytes).to_hex().to_string(),
         "profile": manifest.profile,
         "parameters": {"min": p.min, "avg": p.avg, "max": p.max},
+        "seqcdc_parameters": {
+            "threshold": SEQ_THRESHOLD,
+            "trigger": SEQ_TRIGGER,
+            "jump": SEQ_JUMP,
+            "mode": "inc",
+            "reference_commit": "8e2697cbf6332ac5da6dc615bfab82a720e820e4"
+        },
         "repetitions": args.repetitions,
         "cache_policy": "in-memory, OS cache uncontrolled",
         "provenance": provenance,
@@ -460,6 +531,14 @@ mod tests {
                 validate_ranges(&ranges, len, p).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn seqcdc_skips_after_advancing_and_absorbs_equal_bytes() {
+        let data = [0, 5, 4, 0, 9, 10, 11, 0, 0];
+        assert_eq!(seq_cutpoint(&data, 2, 9, 2, 1, 2), 6);
+        assert_eq!(seq_cutpoint(&[0; 100], 8, 32, 5, 50, 2), 32);
+        assert_eq!(seq_cutpoint(&[0, 1, 1, 2, 3], 1, 5, 2, 50, 2), 3);
     }
 
     #[test]

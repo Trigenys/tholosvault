@@ -169,7 +169,7 @@ jobs:
           persist-credentials: false
       - name: Qualification différentielle et calibration SeqCDC
         if: matrix.os == 'ubuntu-latest'
-        run: python bench/tools/seqcdc/qualify.py --cpp .rd-upstream/dedup-bench --rust .rd-upstream/seqcdc-rs --out bench/results/live-ci/seqcdc-qualification.json
+        run: python bench/tools/seqcdc/qualify.py --cpp .rd-upstream/dedup-bench --rust .rd-upstream/seqcdc-rs --out bench/results/live-ci/seqcdc-qualification.json --comparison bench/results/live-ci/cdc-comparison.json --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

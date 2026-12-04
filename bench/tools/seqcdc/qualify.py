@@ -130,12 +130,52 @@ def calibrate(exe, work):
                               for s,p in files.items()}, "targets":report}
 
 
+def verify_comparison(exe, comparison, manifest_path, calibration):
+    report = json.loads(comparison.read_text(encoding="utf-8"))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert report["schema"] == "tholos-cdc-comparison/1"
+    assert report["profile"] == manifest["profile"] == "ci"
+    profile = report["parameters"]
+    seq = report["seqcdc_parameters"]
+    params = (profile["min"], profile["max"], seq["threshold"],
+              seq["trigger"], seq["jump"], seq["mode"])
+    assert seq["reference_commit"] == CPP_SHA
+    selected = next(x for x in calibration["targets"] if x["target"] == profile["avg"])
+    assert selected["within_5_percent"]
+    assert params == tuple(selected["selected"]["params"]), "calibration mismatch"
+    expected = {(c["directory"], f["path"]): f for c in manifest["cases"]
+                for f in c["files"]}
+    assert len(expected) == 56
+    seen = set()
+    for row in report["results"]:
+        key = (row["case"], row["variant"])
+        assert key in expected and key not in seen
+        seen.add(key)
+        entry = expected[key]
+        assert row["blake3"] == entry["blake3"]
+        path = manifest_path.parent / key[0] / key[1]
+        assert path.stat().st_size == entry["bytes"]
+        observations = [x for x in row["observations"]
+                        if x["algorithm"] == "seqcdc-scalar-rust-candidate"]
+        assert len(observations) == 1
+        actual = observations[0]["end_offsets"]
+        original = boundaries(exe, params, path)
+        assert actual == original, f"SeqCDC boundary divergence: {key}"
+    assert seen == set(expected)
+    return {"reference": CPP_SHA, "params": params,
+            "files_compared": len(seen), "all_boundaries_equal": True}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cpp", type=Path, required=True)
     parser.add_argument("--rust", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--comparison", type=Path)
+    parser.add_argument("--manifest", type=Path)
     args = parser.parse_args()
+    if bool(args.comparison) != bool(args.manifest):
+        parser.error("--comparison and --manifest must be supplied together")
     tools = Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory() as d:
         work = Path(d)
@@ -144,6 +184,11 @@ def main():
                   "rust_commit":RUST_SHA,"cpp_source_sha256":digest,
                   "gpp":call(["g++","--version"]),"rustc":call(["rustc","-Vv"]),
                   "vectors":qualify(cexe,rexe,work),"calibration":calibrate(cexe,work)}
+        if args.comparison:
+            report["comparison"] = verify_comparison(
+                cexe, args.comparison, args.manifest, report["calibration"])
+            print("SeqCDC: verified original C++ boundaries for",
+                  report["comparison"]["files_compared"], "corpus files")
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(report,indent=2)+"\n", encoding="utf-8")
         print("SeqCDC: divergence confirmed; calibration holdout results:",
