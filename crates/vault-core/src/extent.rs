@@ -10,20 +10,24 @@
 //! - aucun groupage par similarité de contenu, aucun réordonnancement des
 //!   morceaux (antériorité : brevets EMC US9411815B1 et US10216754B1, voir
 //!   ADR-0010) ;
-//! - `ChunkId` inchangé : le planificateur ne lit ni ne produit d'identifiant
-//!   de morceau ; seul [`verify_extent`] recalcule les identifiants pour
-//!   prouver qu'un extent restitue exactement les morceaux de la table ;
+//! - `ChunkId` inchangé : le planificateur ne produit aucun identifiant ; il
+//!   lit seulement, en mode ancré, des bits du `ChunkId` déjà présent dans la
+//!   table pour placer les frontières. [`verify_extent`] et
+//!   [`read_chunk_from_extent`] recalculent les identifiants pour prouver
+//!   qu'un extent restitue exactement les morceaux de la table ;
 //! - le writer, le reader et le format v1 ne sont pas modifiés : un plan est
 //!   une donnée de mesure, pas une section d'archive.
 //!
-//! Décision : glouton à décision marginale, entièrement en entiers (`i128`,
-//! opérations saturantes, aucune division ni flottant) : deux exécutions sur
-//! les mêmes entrées donnent le même plan au bit près. La taille compressée
-//! d'un extent ouvert est estimée par un [`ExtentSizer`] injecté ; le coût
-//! exact d'un plan se calcule séparément par [`evaluate`] sur les frames
-//! réellement compressées.
+//! Décision : entièrement en entiers (`i128`, opérations saturantes, aucune
+//! division ni flottant) : deux exécutions sur les mêmes entrées donnent le
+//! même plan au bit près. Trois modes de frontière ([`BoundaryMode`]) : glouton
+//! à coût marginal, frontières ancrées sur le contenu, ou les deux. Deux
+//! modèles de décodage ([`DecodeModel`]) : frame entière, ou préfixe arrêté au
+//! morceau lu. La taille compressée d'un extent ouvert est estimée par un
+//! [`ExtentSizer`] injecté ; le coût exact d'un plan se calcule séparément par
+//! [`evaluate`] sur les frames réellement compressées.
 
-use std::io::Write;
+use std::io::{BufRead, Read, Write};
 use std::ops::Range;
 
 use crate::codec::{self, DecodeLimits};
@@ -41,6 +45,9 @@ pub const EXTENT_HARD_MAX: u32 = 64 << 20;
 /// stockée u32, premier morceau u32, nombre de morceaux u32, codec et réservé
 /// sur 4 octets.
 pub const EXTENT_ENTRY_LEN: u64 = 24;
+/// Taille maximale d'un bloc zstd (`ZSTD_BLOCKSIZE_MAX`) : granularité du
+/// décodage en flux, donc de l'arrêt au morceau lu.
+pub const ZSTD_BLOCK_MAX: u64 = 128 << 10;
 
 /// Poids du coût, en millièmes d'octet-équivalent : `alpha` par octet stocké,
 /// `beta` par octet décompressé, `gamma` par frame lue (requête), `delta` par
@@ -66,12 +73,52 @@ pub struct ReadWorkload {
     pub file_passes: u64,
 }
 
+/// Ce que coûte la lecture d'un morceau dans un extent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecodeModel {
+    /// La frame est décodée en entier.
+    WholeExtent,
+    /// Décodage en flux arrêté à la fin du morceau lu : seul le préfixe de
+    /// l'extent jusqu'à ce morceau est décompressé (au bloc zstd près, voir
+    /// [`read_chunk_from_extent`]).
+    Prefix,
+}
+
+/// Placement des frontières d'extent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoundaryMode {
+    /// Glouton à coût marginal.
+    Cost,
+    /// Fermeture après un morceau dont les `bits` de poids faible du
+    /// `ChunkId` sont nuls, si l'extent atteint le minimum ; fermeture forcée
+    /// au maximum. Aucun calcul de coût.
+    Anchor { bits: u8 },
+    /// Ancres comme `Anchor`, et fermeture supplémentaire quand le coût
+    /// marginal n'est pas négatif.
+    AnchorCost { bits: u8 },
+}
+
+impl BoundaryMode {
+    fn anchor_bits(self) -> Option<u8> {
+        match self {
+            Self::Cost => None,
+            Self::Anchor { bits } | Self::AnchorCost { bits } => Some(bits),
+        }
+    }
+
+    fn uses_cost(self) -> bool {
+        !matches!(self, Self::Anchor { .. })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtentParams {
     pub min_clear: u32,
     pub max_clear: u32,
     pub weights: CostWeights,
     pub workload: ReadWorkload,
+    pub decode: DecodeModel,
+    pub boundary: BoundaryMode,
 }
 
 impl ExtentParams {
@@ -90,6 +137,11 @@ impl ExtentParams {
                 "longueur de lecture aléatoire nulle",
             ));
         }
+        if let Some(bits) = self.boundary.anchor_bits() {
+            if !(1..=32).contains(&bits) {
+                return Err(Error::BadExtentParams("bits d'ancre hors de 1..=32"));
+            }
+        }
         Ok(())
     }
 }
@@ -104,6 +156,14 @@ pub struct ChunkStat {
     pub refs: u32,
     /// Références où le morceau `i` suit immédiatement `i - 1` dans un fichier.
     pub joint_prev: u32,
+    /// 8 premiers octets du `ChunkId` (petit-boutiste) : clé d'ancre.
+    pub anchor_key: u64,
+}
+
+impl ChunkStat {
+    fn is_anchor(&self, bits: u8) -> bool {
+        self.anchor_key & ((1u64 << bits) - 1) == 0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -296,16 +356,21 @@ impl<F: FnMut(u32) -> Result<Vec<u8>>> ExtentSizer for ZstdPrefixSizer<F> {
 }
 
 /// Statistiques par morceau depuis les tables v1 (tailles, références,
-/// contiguïté dans les fichiers). Un indice hors table est ignoré : les tables
-/// d'une archive ouverte sont déjà validées par le lecteur.
+/// contiguïté dans les fichiers, clé d'ancre). Un indice hors table est
+/// ignoré : les tables d'une archive ouverte sont déjà validées par le lecteur.
 pub fn chunk_stats(chunks: &[ChunkEntry], files: &[FileEntry]) -> Vec<ChunkStat> {
     let mut stats: Vec<ChunkStat> = chunks
         .iter()
-        .map(|c| ChunkStat {
-            clear_len: c.len,
-            stored_len: c.compressed_len,
-            refs: 0,
-            joint_prev: 0,
+        .map(|c| {
+            let mut key = [0u8; 8];
+            key.copy_from_slice(&c.hash[..8]);
+            ChunkStat {
+                clear_len: c.len,
+                stored_len: c.compressed_len,
+                refs: 0,
+                joint_prev: 0,
+                anchor_key: u64::from_le_bytes(key),
+            }
         })
         .collect();
     for f in files {
@@ -336,7 +401,7 @@ struct Open {
 }
 
 impl Open {
-    fn start<S: ExtentSizer>(sizer: &mut S, c: u32, s: &ChunkStat) -> Result<Self> {
+    fn start(sizer: &mut dyn ExtentSizer, c: u32, s: &ChunkStat) -> Result<Self> {
         sizer.begin(c)?;
         let stored = sizer.push(c)?;
         Ok(Self {
@@ -357,7 +422,8 @@ impl Open {
 }
 
 /// Coût marginal de l'ajout du morceau `s` (cumul stocké `s1`) à l'extent
-/// ouvert, multiplié par `w` (Σ refs·clear_len) pour rester en entiers :
+/// ouvert, multiplié par `w` (Σ refs·clear_len) pour rester en entiers.
+/// Frame entière :
 ///
 /// ```text
 /// Δ·W = α·W·(s1 − s0 − stored_c)
@@ -366,8 +432,11 @@ impl Open {
 ///     − δ·W·EXTENT_ENTRY_LEN
 /// ```
 ///
-/// Le terme des lectures aléatoires ne compte que l'extent de départ et
-/// majore le gain de frontière (approximations) ; [`evaluate`] est exact.
+/// Préfixe : une lecture des membres déjà présents s'arrête avant `c`, les
+/// termes `m_E·y` et `(f_E − j_c)·y` disparaissent ; une lecture de `c`
+/// décode `x + y` au lieu de `y`, d'où `R·m_c·x` et `W·F·(refs_c − j_c)·x`.
+/// Le terme des lectures aléatoires ne compte que l'extent de départ ;
+/// [`evaluate`] est exact.
 fn marginal_cost(o: &Open, s: &ChunkStat, s1: u64, w: i128, p: &ExtentParams) -> i128 {
     let mul = |a: i128, b: i128| a.saturating_mul(b);
     let (alpha, beta, gamma, delta) = (
@@ -386,11 +455,16 @@ fn marginal_cost(o: &Open, s: &ChunkStat, s1: u64, w: i128, p: &ExtentParams) ->
     let m_c = mul(refs, y);
 
     let stored = i128::from(s1) - i128::from(o.stored) - i128::from(s.stored_len);
-    let random_dec = mul(r, mul(o.mass, y).saturating_add(mul(m_c, x)));
-    let file_dec = mul(
-        mul(w, f),
-        mul(refs - joint, x).saturating_add(mul(o.frames - joint, y)),
-    );
+    let (random_dec, file_dec) = match p.decode {
+        DecodeModel::WholeExtent => (
+            mul(r, mul(o.mass, y).saturating_add(mul(m_c, x))),
+            mul(
+                mul(w, f),
+                mul(refs - joint, x).saturating_add(mul(o.frames - joint, y)),
+            ),
+        ),
+        DecodeModel::Prefix => (mul(r, mul(m_c, x)), mul(mul(w, f), mul(refs - joint, x))),
+    };
     let saved_frames = mul(mul(r, read_len - 1), joint).saturating_add(mul(mul(w, f), joint));
 
     mul(alpha, mul(w, stored))
@@ -402,9 +476,10 @@ fn marginal_cost(o: &Open, s: &ChunkStat, s1: u64, w: i128, p: &ExtentParams) ->
 /// Découpe l'ordre canonique en extents contigus. Pour chaque morceau `c`
 /// (taille claire `y`, extent ouvert de taille `x`) : 1) `y > max` : l'extent
 /// ouvert est fermé et `c` forme un extent isolé ; 2) `x + y > max` : fermer,
-/// ouvrir avec `c` ; 3) `x < min` : étendre ; 4) coût marginal négatif :
-/// étendre ; 5) sinon fermer et ouvrir avec `c`. Le dernier extent peut être
-/// sous le minimum.
+/// ouvrir avec `c` ; 3) `x < min` : étendre ; 4) mode à coût : coût marginal
+/// négatif : étendre, sinon fermer et ouvrir avec `c` ; mode ancré seul :
+/// étendre. En mode ancré, après l'ajout d'un morceau ancre, l'extent est
+/// fermé s'il atteint le minimum. Le dernier extent peut être sous le minimum.
 pub fn plan_extents<S: ExtentSizer>(
     stats: &[ChunkStat],
     p: &ExtentParams,
@@ -414,11 +489,25 @@ pub fn plan_extents<S: ExtentSizer>(
     if u32::try_from(stats.len()).is_err() {
         return Err(Error::BadExtentParams("plus de 2^32 morceaux"));
     }
+    if p.boundary.uses_cost() {
+        plan_inner(stats, p, sizer)
+    } else {
+        // Le mode ancré seul n'a pas besoin des tailles compressées.
+        plan_inner(stats, p, &mut SumSizer::new(stats))
+    }
+}
+
+fn plan_inner(
+    stats: &[ChunkStat],
+    p: &ExtentParams,
+    sizer: &mut dyn ExtentSizer,
+) -> Result<ExtentPlan> {
     let w: i128 = stats
         .iter()
         .map(|s| i128::from(s.refs) * i128::from(s.clear_len))
         .sum();
     let (min, max) = (u64::from(p.min_clear), u64::from(p.max_clear));
+    let anchor = p.boundary.anchor_bits();
     let mut extents = Vec::new();
     let mut open: Option<Open> = None;
     for (c, s) in stats.iter().enumerate() {
@@ -434,25 +523,33 @@ pub fn plan_extents<S: ExtentSizer>(
             });
             continue;
         }
-        let Some(mut cur) = open.take() else {
-            open = Some(Open::start(sizer, c, s)?);
-            continue;
+        let cur = match open.take() {
+            None => Open::start(sizer, c, s)?,
+            Some(cur) if cur.clear + y > max => {
+                extents.push(cur.close(c));
+                Open::start(sizer, c, s)?
+            }
+            Some(mut cur) => {
+                let s1 = sizer.push(c)?;
+                let extend = cur.clear < min
+                    || !p.boundary.uses_cost()
+                    || marginal_cost(&cur, s, s1, w, p) < 0;
+                if extend {
+                    cur.clear += y;
+                    cur.stored = s1;
+                    cur.mass += i128::from(s.refs) * i128::from(s.clear_len);
+                    cur.frames += i128::from(s.refs) - i128::from(s.joint_prev);
+                    cur
+                } else {
+                    extents.push(cur.close(c));
+                    Open::start(sizer, c, s)?
+                }
+            }
         };
-        if cur.clear + y > max {
-            extents.push(cur.close(c));
-            open = Some(Open::start(sizer, c, s)?);
-            continue;
-        }
-        let s1 = sizer.push(c)?;
-        if cur.clear < min || marginal_cost(&cur, s, s1, w, p) < 0 {
-            cur.clear += y;
-            cur.stored = s1;
-            cur.mass += i128::from(s.refs) * i128::from(s.clear_len);
-            cur.frames += i128::from(s.refs) - i128::from(s.joint_prev);
-            open = Some(cur);
+        if anchor.is_some_and(|bits| s.is_anchor(bits)) && cur.clear >= min {
+            extents.push(cur.close(c + 1));
         } else {
-            extents.push(cur.close(c));
-            open = Some(Open::start(sizer, c, s)?);
+            open = Some(cur);
         }
     }
     if let Some(o) = open {
@@ -488,10 +585,8 @@ fn window_log_for(len: u64) -> u32 {
     (64 - len.saturating_sub(1).leading_zeros()).clamp(10, 30)
 }
 
-/// Décompresse la frame d'un extent (profil borné) et vérifie, morceau par
-/// morceau, que le contenu restitué a le `ChunkId` de la table. L'erreur
-/// porte l'indice du premier morceau fautif.
-pub fn verify_extent(frame: &[u8], e: &Extent, chunks: &[ChunkEntry]) -> Result<()> {
+/// Contrôles communs : plage dans la table, tailles cohérentes.
+fn extent_table<'a>(e: &Extent, chunks: &'a [ChunkEntry]) -> Result<&'a [ChunkEntry]> {
     let bad = |detail: String| Error::MalformedSection {
         section: "plan d'extents",
         detail,
@@ -506,8 +601,30 @@ pub fn verify_extent(frame: &[u8], e: &Extent, chunks: &[ChunkEntry]) -> Result<
             e.chunks, e.clear_len
         )));
     }
-    let len = usize::try_from(e.clear_len)
-        .map_err(|_| bad(format!("extent {:?} trop grand", e.chunks)))?;
+    Ok(table)
+}
+
+fn check_chunk(index: u32, data: &[u8], expected: &ChunkEntry) -> Result<()> {
+    let actual = merkle::chunk_id(data);
+    if actual != expected.hash {
+        return Err(Error::ChunkMismatch {
+            index,
+            expected: merkle::to_hex(&expected.hash),
+            actual: merkle::to_hex(&actual),
+        });
+    }
+    Ok(())
+}
+
+/// Décompresse la frame d'un extent (profil borné) et vérifie, morceau par
+/// morceau, que le contenu restitué a le `ChunkId` de la table. L'erreur
+/// porte l'indice du premier morceau fautif.
+pub fn verify_extent(frame: &[u8], e: &Extent, chunks: &[ChunkEntry]) -> Result<()> {
+    let table = extent_table(e, chunks)?;
+    let len = usize::try_from(e.clear_len).map_err(|_| Error::MalformedSection {
+        section: "plan d'extents",
+        detail: format!("extent {:?} trop grand", e.chunks),
+    })?;
     let limits = DecodeLimits {
         max_compressed: frame.len().max(1),
         max_output: len.max(1),
@@ -517,17 +634,100 @@ pub fn verify_extent(frame: &[u8], e: &Extent, chunks: &[ChunkEntry]) -> Result<
     let mut pos = 0usize;
     for (k, c) in table.iter().enumerate() {
         let end = pos + c.len as usize;
-        let actual = merkle::chunk_id(&out[pos..end]);
-        if actual != c.hash {
-            return Err(Error::ChunkMismatch {
-                index: e.chunks.start + k as u32,
-                expected: merkle::to_hex(&c.hash),
-                actual: merkle::to_hex(&actual),
-            });
-        }
+        check_chunk(e.chunks.start + k as u32, &out[pos..end], c)?;
         pos = end;
     }
     Ok(())
+}
+
+/// Lecteur de tranche qui compte les octets compressés consommés et ne
+/// présente au décodeur que `step` octets à la fois.
+struct CountingSlice<'a> {
+    data: &'a [u8],
+    pos: usize,
+    step: usize,
+}
+
+impl Read for CountingSlice<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let avail = self.fill_buf()?;
+        let n = avail.len().min(buf.len());
+        buf[..n].copy_from_slice(&avail[..n]);
+        self.consume(n);
+        Ok(n)
+    }
+}
+
+impl BufRead for CountingSlice<'_> {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        let end = (self.pos + self.step).min(self.data.len());
+        Ok(&self.data[self.pos..end])
+    }
+
+    fn consume(&mut self, amt: usize) {
+        self.pos = (self.pos + amt).min(self.data.len());
+    }
+}
+
+/// Résultat d'une lecture de morceau arrêtée dans un extent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrefixRead {
+    /// Contenu du morceau, `ChunkId` vérifié.
+    pub data: Vec<u8>,
+    /// Octets clairs produits par le décodeur : fin du morceau dans l'extent.
+    pub decoded: u64,
+    /// Octets compressés consommés (préfixe de la frame, à 4 KiB près).
+    pub compressed_read: u64,
+}
+
+/// Lit le morceau `idx` d'un extent en décodant la frame en flux jusqu'à la
+/// fin de ce morceau seulement, puis vérifie son `ChunkId`.
+///
+/// Le décodeur produit exactement `decoded` = fin du morceau dans l'extent
+/// octets de sortie ; en interne, zstd décode bloc par bloc, donc le travail
+/// réel est arrondi au bloc suivant (au plus [`ZSTD_BLOCK_MAX`] octets de
+/// plus). La frame est consommée par tranches de 4 KiB : `compressed_read`
+/// montre que la suite de la frame n'est pas lue.
+pub fn read_chunk_from_extent(
+    frame: &[u8],
+    e: &Extent,
+    idx: u32,
+    chunks: &[ChunkEntry],
+) -> Result<PrefixRead> {
+    let table = extent_table(e, chunks)?;
+    if !e.chunks.contains(&idx) {
+        return Err(Error::MalformedSection {
+            section: "plan d'extents",
+            detail: format!("morceau {idx} hors de l'extent {:?}", e.chunks),
+        });
+    }
+    let k = (idx - e.chunks.start) as usize;
+    let start: u64 = table[..k].iter().map(|c| u64::from(c.len)).sum();
+    let end = start + u64::from(table[k].len);
+    let decode_error = |source| Error::Decompress { index: idx, source };
+    let mut src = CountingSlice {
+        data: frame,
+        pos: 0,
+        step: 4096,
+    };
+    let mut decoder = zstd::stream::read::Decoder::with_buffer(&mut src).map_err(decode_error)?;
+    decoder
+        .window_log_max(window_log_for(e.clear_len))
+        .map_err(decode_error)?;
+    let end_usize = usize::try_from(end).map_err(|_| Error::MalformedSection {
+        section: "plan d'extents",
+        detail: format!("extent {:?} trop grand", e.chunks),
+    })?;
+    let mut out = vec![0u8; end_usize];
+    decoder.read_exact(&mut out).map_err(decode_error)?;
+    drop(decoder);
+    let data = out.split_off(start as usize);
+    check_chunk(idx, &data, &table[k])?;
+    Ok(PrefixRead {
+        data,
+        decoded: end,
+        compressed_read: src.pos as u64,
+    })
 }
 
 /// Coût exact d'un plan sous une charge donnée.
@@ -545,14 +745,16 @@ pub struct CostBreakdown {
     pub j: u128,
 }
 
-/// Coût exact du plan. Une lecture décode chaque frame qu'elle traverse, en
-/// entier, sans cache ; une frame est une requête.
+/// Coût exact du plan. Une lecture parcourt les morceaux du fichier dans
+/// l'ordre ; chaque passage par un extent est une frame décodée (une
+/// requête), sans cache. Octets décodés par passage : l'extent entier
+/// (`WholeExtent`), ou sa fin la plus lointaine atteinte pendant le passage
+/// (`Prefix`, au bloc zstd près, non compté).
 ///
 /// - Lectures aléatoires : fichier au prorata de sa taille, départ entier
-///   uniforme, lecture `[p, min(p + L, S))`. Une frontière d'extent à la
-///   position `b` du fichier est franchie par `min(b, L − 1)` départs.
-///   Espérances exactes, arrondies à l'entier inférieur après multiplication
-///   par `random_reads`.
+///   uniforme, lecture `[p, min(p + L, S))`. Espérances exactes (sommes par
+///   intervalles de départs), arrondies à l'entier inférieur après
+///   multiplication par `random_reads`.
 /// - Passes de fichiers : chaque fichier lu en entier une fois par passe.
 ///
 /// `stored[k]` est la taille réelle de la frame de l'extent `k`.
@@ -574,51 +776,90 @@ pub fn evaluate(
             plan.extents.len()
         )));
     }
+    // Pour chaque morceau : son extent et ce que coûte de le lire.
     let mut ext_of = vec![u32::MAX; stats.len()];
+    let mut cost_of = vec![0u64; stats.len()];
     for (k, e) in plan.extents.iter().enumerate() {
+        let mut end = 0u64;
         for i in e.chunks.clone() {
-            *ext_of
+            let slot = ext_of
                 .get_mut(i as usize)
-                .ok_or_else(|| bad(format!("extent {k} hors table")))? = k as u32;
+                .ok_or_else(|| bad(format!("extent {k} hors table")))?;
+            *slot = k as u32;
+            end += u64::from(stats[i as usize].clear_len);
+            cost_of[i as usize] = match p.decode {
+                DecodeModel::WholeExtent => e.clear_len,
+                DecodeModel::Prefix => end,
+            };
         }
     }
     if ext_of.contains(&u32::MAX) {
         return Err(bad("morceau sans extent".into()));
     }
-    let r = u128::from(p.workload.random_reads);
-    let cross_max = u128::from(p.workload.random_read_len) - 1;
-    let f = u128::from(p.workload.file_passes);
+    let read_len = u128::from(p.workload.random_read_len);
     let (mut w, mut rand_req, mut rand_dec, mut file_req, mut file_dec) =
         (0u128, 0u128, 0u128, 0u128, 0u128);
     for file in files {
+        // Morceaux non vides du fichier : (début, longueur, extent, coût).
+        let mut seq = Vec::with_capacity(file.chunks.len());
         let mut pos = 0u128;
-        let mut prev: Option<u32> = None;
         for &i in &file.chunks {
             let st = stats
                 .get(i as usize)
                 .ok_or_else(|| bad(format!("{} : morceau {i} hors table", file.path)))?;
             let len = u128::from(st.clear_len);
-            if len == 0 {
-                continue;
+            if len > 0 {
+                seq.push((
+                    pos,
+                    len,
+                    ext_of[i as usize],
+                    u128::from(cost_of[i as usize]),
+                ));
+                pos += len;
             }
-            let k = ext_of[i as usize];
-            let ext_clear = u128::from(plan.extents[k as usize].clear_len);
-            if prev != Some(k) {
-                file_req += 1;
-                file_dec += ext_clear;
-                if pos > 0 {
-                    let cross = pos.min(cross_max);
-                    rand_req += cross;
-                    rand_dec = rand_dec.saturating_add(cross.saturating_mul(ext_clear));
+        }
+        let size = pos;
+        w += size;
+        // Passe complète.
+        let (frames, dec) = walk(&seq);
+        file_req += frames;
+        file_dec = file_dec.saturating_add(dec);
+        // Départs dans le morceau `a` : la fin `min(p + L, S) − 1` tombe dans
+        // le morceau `b` pour un intervalle de départs ; coût constant dessus.
+        for a in 0..seq.len() {
+            let (sa, la, _, _) = seq[a];
+            let (mut frames, mut dec, mut cur_ext, mut cur_max) = (0u128, 0u128, u32::MAX, 0u128);
+            for (b, &(sb, lb, kb, cb)) in seq.iter().enumerate().skip(a) {
+                if kb == cur_ext {
+                    cur_max = cur_max.max(cb);
+                } else {
+                    dec = dec.saturating_add(cur_max);
+                    frames += 1;
+                    cur_ext = kb;
+                    cur_max = cb;
+                }
+                // Départs p ∈ [sa, sa + la) dont la fin tombe dans b.
+                let last = b + 1 == seq.len();
+                let lo = sb.saturating_sub(read_len - 1).max(sa);
+                let hi = if last {
+                    sa + la
+                } else {
+                    (sb + lb).saturating_sub(read_len - 1).min(sa + la)
+                };
+                if hi > lo {
+                    let n = hi - lo;
+                    rand_req = rand_req.saturating_add(n.saturating_mul(frames));
+                    rand_dec =
+                        rand_dec.saturating_add(n.saturating_mul(dec.saturating_add(cur_max)));
+                }
+                if sb + lb >= sa + la + read_len - 1 {
+                    break;
                 }
             }
-            rand_req += len;
-            rand_dec = rand_dec.saturating_add(len.saturating_mul(ext_clear));
-            pos += len;
-            prev = Some(k);
         }
-        w += pos;
     }
+    let r = u128::from(p.workload.random_reads);
+    let f = u128::from(p.workload.file_passes);
     let rand_req = r.saturating_mul(rand_req).checked_div(w).unwrap_or(0);
     let rand_dec = r.saturating_mul(rand_dec).checked_div(w).unwrap_or(0);
     let mut c = CostBreakdown {
@@ -635,6 +876,22 @@ pub fn evaluate(
         .saturating_add(wt(p.weights.gamma).saturating_mul(c.requests))
         .saturating_add(wt(p.weights.delta).saturating_mul(u128::from(c.metadata)));
     Ok(c)
+}
+
+/// Frames et octets décodés pour une lecture de toute la séquence.
+fn walk(seq: &[(u128, u128, u32, u128)]) -> (u128, u128) {
+    let (mut frames, mut dec, mut cur_ext, mut cur_max) = (0u128, 0u128, u32::MAX, 0u128);
+    for &(_, _, k, c) in seq {
+        if k == cur_ext {
+            cur_max = cur_max.max(c);
+        } else {
+            dec = dec.saturating_add(cur_max);
+            frames += 1;
+            cur_ext = k;
+            cur_max = c;
+        }
+    }
+    (frames, dec.saturating_add(cur_max))
 }
 
 #[cfg(test)]
@@ -680,6 +937,8 @@ mod tests {
                 random_read_len: 4096,
                 file_passes: 1,
             },
+            decode: DecodeModel::WholeExtent,
+            boundary: BoundaryMode::Cost,
         }
     }
 
@@ -702,6 +961,7 @@ mod tests {
                     } else {
                         rng.below(u64::from(refs) + 1) as u32
                     },
+                    anchor_key: rng.next(),
                 }
             })
             .collect()
@@ -710,6 +970,13 @@ mod tests {
     fn ranges(plan: &ExtentPlan) -> Vec<Range<u32>> {
         plan.extents.iter().map(|e| e.chunks.clone()).collect()
     }
+
+    const MODES: [(DecodeModel, BoundaryMode); 4] = [
+        (DecodeModel::WholeExtent, BoundaryMode::Cost),
+        (DecodeModel::Prefix, BoundaryMode::Cost),
+        (DecodeModel::WholeExtent, BoundaryMode::Anchor { bits: 2 }),
+        (DecodeModel::Prefix, BoundaryMode::AnchorCost { bits: 2 }),
+    ];
 
     #[test]
     fn random_plans_hold_invariants_and_are_deterministic() {
@@ -724,7 +991,8 @@ mod tests {
                 rng.below(5_000_000) as u32,
                 rng.below(5000) as u32,
             );
-            let p = params(min, max, w, rng.below(10_000));
+            let mut p = params(min, max, w, rng.below(10_000));
+            (p.decode, p.boundary) = MODES[(seed % 4) as usize];
             let plan = plan_extents(&stats, &p, &mut SumSizer::new(&stats)).unwrap();
             plan.check(&stats, &p)
                 .unwrap_or_else(|e| panic!("graine {seed} : {e}"));
@@ -769,7 +1037,12 @@ mod tests {
                 root: [0; 32],
                 chunks: (0..stats.len() as u32).collect(),
             }];
-            evaluate(&plan, &stats, &files, &stored, &p).unwrap();
+            let c = evaluate(&plan, &stats, &files, &stored, &p).unwrap();
+            let mut whole = p;
+            whole.decode = DecodeModel::WholeExtent;
+            let cw = evaluate(&plan, &stats, &files, &stored, &whole).unwrap();
+            assert!(c.decompressed <= cw.decompressed, "graine {seed}");
+            assert_eq!(c.requests, cw.requests, "graine {seed}");
         }
     }
 
@@ -783,6 +1056,7 @@ mod tests {
                 stored_len: kib << 9,
                 refs: 1,
                 joint_prev: u32::from(i > 0),
+                anchor_key: if i == 1 { 4 } else { 1 },
             })
             .collect()
     }
@@ -810,6 +1084,66 @@ mod tests {
     }
 
     #[test]
+    fn golden_plan_anchored() {
+        // Morceau 1 : ancre pour 2 bits (clé 4), atteint le minimum (128 KiB).
+        let stats = golden_stats();
+        let mut p = params(EXTENT_MIN, EXTENT_MAX, weights(0, 0, 0, 0), 0);
+        p.boundary = BoundaryMode::Anchor { bits: 2 };
+        let plan = plan_extents(&stats, &p, &mut SumSizer::new(&stats)).unwrap();
+        assert_eq!(ranges(&plan), vec![0..2, 2..4, 4..5, 5..6, 6..8]);
+        plan.check(&stats, &p).unwrap();
+    }
+
+    /// Une insertion en tête décale l'ordre canonique : les ancres
+    /// resynchronisent les frontières, le glouton à coût maximal non.
+    #[test]
+    fn anchors_resynchronise_after_insertion() {
+        let mut rng = Rng::new(3);
+        let base: Vec<ChunkStat> = (0..400)
+            .map(|i| ChunkStat {
+                clear_len: (rng.below(192 << 10) + (64 << 10)) as u32,
+                stored_len: 1000,
+                refs: 1,
+                joint_prev: u32::from(i > 0),
+                anchor_key: rng.next(),
+            })
+            .collect();
+        let mut shifted = vec![ChunkStat {
+            clear_len: 100 << 10,
+            stored_len: 1000,
+            refs: 1,
+            joint_prev: 0,
+            anchor_key: 1,
+        }];
+        shifted.extend(base.iter().copied());
+        shifted[1].joint_prev = 1;
+        let reuse = |p: &ExtentParams| {
+            let key = |stats: &[ChunkStat], plan: &ExtentPlan| -> Vec<Vec<u64>> {
+                plan.extents
+                    .iter()
+                    .map(|e| {
+                        stats[e.chunks.start as usize..e.chunks.end as usize]
+                            .iter()
+                            .map(|s| s.anchor_key)
+                            .collect()
+                    })
+                    .collect()
+            };
+            let a = plan_extents(&base, p, &mut SumSizer::new(&base)).unwrap();
+            let b = plan_extents(&shifted, p, &mut SumSizer::new(&shifted)).unwrap();
+            let ka: std::collections::HashSet<_> = key(&base, &a).into_iter().collect();
+            let kb = key(&shifted, &b);
+            kb.iter().filter(|k| ka.contains(*k)).count() * 100 / kb.len()
+        };
+        let mut p = params(EXTENT_MIN, EXTENT_MAX, weights(0, 0, 0, 1), 0);
+        let cost = reuse(&p);
+        p.boundary = BoundaryMode::Anchor { bits: 3 };
+        let anchored = reuse(&p);
+        assert!(anchored >= 90, "ancré : {anchored} %");
+        assert!(cost < anchored, "coût {cost} % contre ancré {anchored} %");
+    }
+
+    #[test]
     fn limits_and_validation() {
         let p = params(EXTENT_MIN, EXTENT_MAX, weights(1000, 1, 4096, 1000), 10);
         let empty = plan_extents(&[], &p, &mut SumSizer::new(&[])).unwrap();
@@ -821,6 +1155,7 @@ mod tests {
             stored_len: 5,
             refs: 1,
             joint_prev: 0,
+            anchor_key: 0,
         }];
         let plan = plan_extents(&one, &p, &mut SumSizer::new(&one)).unwrap();
         assert_eq!(ranges(&plan), vec![0..1]);
@@ -833,6 +1168,11 @@ mod tests {
         let mut zero_read = p;
         zero_read.workload.random_read_len = 0;
         assert!(zero_read.validate().is_err());
+        for bits in [0u8, 33] {
+            let mut bad = p;
+            bad.boundary = BoundaryMode::AnchorCost { bits };
+            assert!(bad.validate().is_err());
+        }
     }
 
     #[test]
@@ -873,12 +1213,14 @@ mod tests {
                 stored_len: 50,
                 refs: 1,
                 joint_prev: 0,
+                anchor_key: 0,
             },
             ChunkStat {
                 clear_len: 100,
                 stored_len: 50,
                 refs: 1,
                 joint_prev: 1,
+                anchor_key: 0,
             },
         ];
         let files = [FileEntry {
@@ -896,6 +1238,12 @@ mod tests {
         assert_eq!(c.stored, 100);
         assert_eq!(c.metadata, 48);
         assert_eq!(c.j, 1000 * 100 + 21_200 + 1000 * 212 + 1000 * 48);
+        let mut prefix = p;
+        prefix.decode = DecodeModel::Prefix;
+        assert_eq!(
+            evaluate(&base, &stats, &files, &[50, 50], &prefix).unwrap(),
+            c
+        );
         let single = ExtentPlan {
             extents: vec![Extent {
                 chunks: 0..2,
@@ -905,6 +1253,10 @@ mod tests {
         let c = evaluate(&single, &stats, &files, &[80], &p).unwrap();
         assert_eq!(c.requests, 200 + 1);
         assert_eq!(c.decompressed, 40_000 + 200);
+        // Préfixe : départs 0..90 → 100 octets, 90..200 → 200 octets.
+        let c = evaluate(&single, &stats, &files, &[80], &prefix).unwrap();
+        assert_eq!(c.requests, 200 + 1);
+        assert_eq!(c.decompressed, 90 * 100 + 110 * 200 + 200);
         assert!(evaluate(&single, &stats, &files, &[], &p).is_err());
     }
 
@@ -954,19 +1306,26 @@ mod tests {
         let stats = chunk_stats(archive.chunks(), archive.files());
         assert!(stats.iter().any(|s| s.refs == 2), "fichier dupliqué");
         assert!(stats.iter().any(|s| s.joint_prev > 0));
-        let p = params(64 << 10, 512 << 10, weights(1000, 1, 4_096_000, 1000), 100);
-        let plan = plan_extents(
-            &stats,
-            &p,
-            &mut ZstdPrefixSizer::new(3, |i| archive.read_chunk(i)),
-        )
-        .unwrap();
-        plan.check(&stats, &p).unwrap();
-        assert!(plan.extents.len() > 1 && plan.extents.len() < stats.len());
-        for e in &plan.extents {
-            let frame = compress_extent(&archive, e, 3).unwrap();
-            assert_eq!(frame, compress_extent(&archive, e, 3).unwrap());
-            verify_extent(&frame, e, archive.chunks()).unwrap();
+        for (decode, boundary) in MODES {
+            let mut p = params(64 << 10, 512 << 10, weights(1000, 1, 4_096_000, 1000), 100);
+            (p.decode, p.boundary) = (decode, boundary);
+            let plan = plan_extents(
+                &stats,
+                &p,
+                &mut ZstdPrefixSizer::new(3, |i| archive.read_chunk(i)),
+            )
+            .unwrap();
+            plan.check(&stats, &p).unwrap();
+            assert!(plan.extents.len() < stats.len());
+            for e in &plan.extents {
+                let frame = compress_extent(&archive, e, 3).unwrap();
+                assert_eq!(frame, compress_extent(&archive, e, 3).unwrap());
+                verify_extent(&frame, e, archive.chunks()).unwrap();
+                for i in e.chunks.clone() {
+                    let r = read_chunk_from_extent(&frame, e, i, archive.chunks()).unwrap();
+                    assert_eq!(r.data, archive.read_chunk(i).unwrap());
+                }
+            }
         }
         let hashes_after: Vec<_> = archive.chunks().iter().map(|c| c.hash).collect();
         assert_eq!(hashes_before, hashes_after);
@@ -975,13 +1334,17 @@ mod tests {
         assert_eq!(bytes_before, std::fs::read(&dst).unwrap());
     }
 
-    #[test]
-    fn corrupted_extent_names_the_chunk() {
+    /// Archive d'un fichier de texte peu compressible découpé en plusieurs
+    /// morceaux, et l'extent qui les couvre tous.
+    fn one_extent_archive(
+        rng_seed: u64,
+        len: usize,
+    ) -> (tempfile::TempDir, std::path::PathBuf, Extent) {
         let tmp = tempfile::tempdir().unwrap();
         let src = tmp.path().join("src");
         std::fs::create_dir_all(&src).unwrap();
-        let mut rng = Rng::new(5);
-        std::fs::write(src.join("a.txt"), text(&mut rng, 700 << 10)).unwrap();
+        let mut rng = Rng::new(rng_seed);
+        std::fs::write(src.join("a.txt"), text(&mut rng, len)).unwrap();
         let dst = tmp.path().join("x.vault");
         let opts = PackOptions {
             level: 3,
@@ -996,6 +1359,42 @@ mod tests {
             chunks: 0..n,
             clear_len: archive.chunks().iter().map(|c| u64::from(c.len)).sum(),
         };
+        (tmp, dst, e)
+    }
+
+    #[test]
+    fn prefix_read_stops_at_the_chunk_end() {
+        let (_tmp, dst, e) = one_extent_archive(11, 3 << 20);
+        let archive = Archive::open(&dst).unwrap();
+        let frame = compress_extent(&archive, &e, 3).unwrap();
+        let mut end = 0u64;
+        let mut prev_read = 0u64;
+        for i in e.chunks.clone() {
+            end += u64::from(archive.chunks()[i as usize].len);
+            let r = read_chunk_from_extent(&frame, &e, i, archive.chunks()).unwrap();
+            assert_eq!(r.data, archive.read_chunk(i).unwrap());
+            // Sortie produite = fin du morceau dans l'extent, exactement.
+            assert_eq!(r.decoded, end);
+            // Entrée consommée croissante ; avant le dernier morceau, la
+            // frame n'est pas lue jusqu'au bout.
+            assert!(r.compressed_read >= prev_read);
+            prev_read = r.compressed_read;
+            if i == e.chunks.start {
+                assert!(
+                    r.compressed_read < frame.len() as u64 / 2,
+                    "premier morceau : {} octets lus sur {}",
+                    r.compressed_read,
+                    frame.len()
+                );
+            }
+        }
+        assert!(read_chunk_from_extent(&frame, &e, e.chunks.end, archive.chunks()).is_err());
+    }
+
+    #[test]
+    fn corrupted_extent_names_the_chunk() {
+        let (_tmp, dst, e) = one_extent_archive(5, 700 << 10);
+        let archive = Archive::open(&dst).unwrap();
         let frame = compress_extent(&archive, &e, 3).unwrap();
         verify_extent(&frame, &e, archive.chunks()).unwrap();
 
@@ -1006,6 +1405,12 @@ mod tests {
             Err(Error::ChunkMismatch { index, .. }) => assert_eq!(index, 1),
             other => panic!("attendu ChunkMismatch, obtenu {other:?}"),
         }
+        match read_chunk_from_extent(&frame, &e, 1, &table) {
+            Err(Error::ChunkMismatch { index, .. }) => assert_eq!(index, 1),
+            other => panic!("attendu ChunkMismatch, obtenu {other:?}"),
+        }
+        // La lecture arrêtée du morceau 0 ignore l'altération du morceau 1.
+        read_chunk_from_extent(&frame, &e, 0, &table).unwrap();
 
         // Bit inversé dans la frame : erreur portant un indice de l'extent.
         let mut flipped = frame.clone();

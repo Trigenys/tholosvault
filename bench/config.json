@@ -354,6 +354,296 @@
         "cdca.transfer_amplification.versions": {
           "unit": "ratio",
           "source": "octets stockés des extents de v2 non réutilisables ÷ octets compressés des morceaux nouveaux (delta H6 par morceau)"
+        },
+        "cdca.prefix.j_gain_pct.archive.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil archive (lectures de 1 MiB, une passe complète), mode prefix : glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.prefix.j_gain_pct.archive.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil archive (lectures de 1 MiB, une passe complète), mode prefix : glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.prefix.j_gain_pct.archive.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil archive (lectures de 1 MiB, une passe complète), mode prefix : glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.prefix.j_gain_pct.montage.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil montage (lectures de 4 KiB), mode prefix : glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.prefix.j_gain_pct.montage.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil montage (lectures de 4 KiB), mode prefix : glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.prefix.j_gain_pct.montage.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil montage (lectures de 4 KiB), mode prefix : glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.prefix.j_gain_pct.fetch.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil fetch (une passe, requête chère), mode prefix : glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.prefix.j_gain_pct.fetch.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil fetch (une passe, requête chère), mode prefix : glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.prefix.j_gain_pct.fetch.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil fetch (une passe, requête chère), mode prefix : glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.prefix.stored_gain_pct.code": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus code, profil archive, mode prefix"
+        },
+        "cdca.prefix.stored_gain_pct.binary": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus binary, profil archive, mode prefix"
+        },
+        "cdca.prefix.stored_gain_pct.small": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus small, profil archive, mode prefix"
+        },
+        "cdca.prefix.extent_mean_kib.code": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus code, profil archive, mode prefix"
+        },
+        "cdca.prefix.extent_mean_kib.binary": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus binary, profil archive, mode prefix"
+        },
+        "cdca.prefix.extent_mean_kib.small": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus small, profil archive, mode prefix"
+        },
+        "cdca.prefix.extent_reuse.versions": {
+          "unit": "ratio",
+          "source": "part des extents de v2 dont la suite de ChunkId existe à l'identique dans v1 (corpus H6, profil archive, mode prefix)"
+        },
+        "cdca.prefix.transfer_amplification.versions": {
+          "unit": "ratio",
+          "source": "octets stockés des extents de v2 non réutilisables ÷ octets compressés des morceaux nouveaux (delta H6 par morceau, mode prefix)"
+        },
+        "cdca.anchor.j_gain_pct.archive.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil archive (lectures de 1 MiB, une passe complète), mode anchor : frontières ancrées (3 bits du ChunkId, minimum 128 KiB, maximum 4 MiB), frame entière"
+        },
+        "cdca.anchor.j_gain_pct.archive.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil archive (lectures de 1 MiB, une passe complète), mode anchor : frontières ancrées (3 bits du ChunkId, minimum 128 KiB, maximum 4 MiB), frame entière"
+        },
+        "cdca.anchor.j_gain_pct.archive.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil archive (lectures de 1 MiB, une passe complète), mode anchor : frontières ancrées (3 bits du ChunkId, minimum 128 KiB, maximum 4 MiB), frame entière"
+        },
+        "cdca.anchor.j_gain_pct.montage.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil montage (lectures de 4 KiB), mode anchor : frontières ancrées (3 bits du ChunkId, minimum 128 KiB, maximum 4 MiB), frame entière"
+        },
+        "cdca.anchor.j_gain_pct.montage.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil montage (lectures de 4 KiB), mode anchor : frontières ancrées (3 bits du ChunkId, minimum 128 KiB, maximum 4 MiB), frame entière"
+        },
+        "cdca.anchor.j_gain_pct.montage.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil montage (lectures de 4 KiB), mode anchor : frontières ancrées (3 bits du ChunkId, minimum 128 KiB, maximum 4 MiB), frame entière"
+        },
+        "cdca.anchor.j_gain_pct.fetch.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil fetch (une passe, requête chère), mode anchor : frontières ancrées (3 bits du ChunkId, minimum 128 KiB, maximum 4 MiB), frame entière"
+        },
+        "cdca.anchor.j_gain_pct.fetch.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil fetch (une passe, requête chère), mode anchor : frontières ancrées (3 bits du ChunkId, minimum 128 KiB, maximum 4 MiB), frame entière"
+        },
+        "cdca.anchor.j_gain_pct.fetch.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil fetch (une passe, requête chère), mode anchor : frontières ancrées (3 bits du ChunkId, minimum 128 KiB, maximum 4 MiB), frame entière"
+        },
+        "cdca.anchor.stored_gain_pct.code": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus code, profil archive, mode anchor"
+        },
+        "cdca.anchor.stored_gain_pct.binary": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus binary, profil archive, mode anchor"
+        },
+        "cdca.anchor.stored_gain_pct.small": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus small, profil archive, mode anchor"
+        },
+        "cdca.anchor.extent_mean_kib.code": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus code, profil archive, mode anchor"
+        },
+        "cdca.anchor.extent_mean_kib.binary": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus binary, profil archive, mode anchor"
+        },
+        "cdca.anchor.extent_mean_kib.small": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus small, profil archive, mode anchor"
+        },
+        "cdca.anchor.extent_reuse.versions": {
+          "unit": "ratio",
+          "source": "part des extents de v2 dont la suite de ChunkId existe à l'identique dans v1 (corpus H6, profil archive, mode anchor)"
+        },
+        "cdca.anchor.transfer_amplification.versions": {
+          "unit": "ratio",
+          "source": "octets stockés des extents de v2 non réutilisables ÷ octets compressés des morceaux nouveaux (delta H6 par morceau, mode anchor)"
+        },
+        "cdca.anchor_cost.j_gain_pct.archive.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil archive (lectures de 1 MiB, une passe complète), mode anchor_cost : ancres et glouton à coût, frame entière"
+        },
+        "cdca.anchor_cost.j_gain_pct.archive.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil archive (lectures de 1 MiB, une passe complète), mode anchor_cost : ancres et glouton à coût, frame entière"
+        },
+        "cdca.anchor_cost.j_gain_pct.archive.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil archive (lectures de 1 MiB, une passe complète), mode anchor_cost : ancres et glouton à coût, frame entière"
+        },
+        "cdca.anchor_cost.j_gain_pct.montage.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil montage (lectures de 4 KiB), mode anchor_cost : ancres et glouton à coût, frame entière"
+        },
+        "cdca.anchor_cost.j_gain_pct.montage.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil montage (lectures de 4 KiB), mode anchor_cost : ancres et glouton à coût, frame entière"
+        },
+        "cdca.anchor_cost.j_gain_pct.montage.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil montage (lectures de 4 KiB), mode anchor_cost : ancres et glouton à coût, frame entière"
+        },
+        "cdca.anchor_cost.j_gain_pct.fetch.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil fetch (une passe, requête chère), mode anchor_cost : ancres et glouton à coût, frame entière"
+        },
+        "cdca.anchor_cost.j_gain_pct.fetch.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil fetch (une passe, requête chère), mode anchor_cost : ancres et glouton à coût, frame entière"
+        },
+        "cdca.anchor_cost.j_gain_pct.fetch.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil fetch (une passe, requête chère), mode anchor_cost : ancres et glouton à coût, frame entière"
+        },
+        "cdca.anchor_cost.stored_gain_pct.code": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus code, profil archive, mode anchor_cost"
+        },
+        "cdca.anchor_cost.stored_gain_pct.binary": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus binary, profil archive, mode anchor_cost"
+        },
+        "cdca.anchor_cost.stored_gain_pct.small": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus small, profil archive, mode anchor_cost"
+        },
+        "cdca.anchor_cost.extent_mean_kib.code": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus code, profil archive, mode anchor_cost"
+        },
+        "cdca.anchor_cost.extent_mean_kib.binary": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus binary, profil archive, mode anchor_cost"
+        },
+        "cdca.anchor_cost.extent_mean_kib.small": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus small, profil archive, mode anchor_cost"
+        },
+        "cdca.anchor_cost.extent_reuse.versions": {
+          "unit": "ratio",
+          "source": "part des extents de v2 dont la suite de ChunkId existe à l'identique dans v1 (corpus H6, profil archive, mode anchor_cost)"
+        },
+        "cdca.anchor_cost.transfer_amplification.versions": {
+          "unit": "ratio",
+          "source": "octets stockés des extents de v2 non réutilisables ÷ octets compressés des morceaux nouveaux (delta H6 par morceau, mode anchor_cost)"
+        },
+        "cdca.combined.j_gain_pct.archive.code": {
+          "unit": "%",
+          "threshold": {
+            "op": ">=",
+            "value": 10
+          },
+          "blocking": false,
+          "adr": "docs/adr/0010-mesure-h-cdc-a-extents.md",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil archive (lectures de 1 MiB, une passe complète), mode combined : ancres et glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.combined.j_gain_pct.archive.binary": {
+          "unit": "%",
+          "threshold": {
+            "op": ">=",
+            "value": 10
+          },
+          "blocking": false,
+          "adr": "docs/adr/0010-mesure-h-cdc-a-extents.md",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil archive (lectures de 1 MiB, une passe complète), mode combined : ancres et glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.combined.j_gain_pct.archive.small": {
+          "unit": "%",
+          "threshold": {
+            "op": ">=",
+            "value": 10
+          },
+          "blocking": false,
+          "adr": "docs/adr/0010-mesure-h-cdc-a-extents.md",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil archive (lectures de 1 MiB, une passe complète), mode combined : ancres et glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.combined.j_gain_pct.montage.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil montage (lectures de 4 KiB), mode combined : ancres et glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.combined.j_gain_pct.montage.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil montage (lectures de 4 KiB), mode combined : ancres et glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.combined.j_gain_pct.montage.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil montage (lectures de 4 KiB), mode combined : ancres et glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.combined.j_gain_pct.fetch.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil fetch (une passe, requête chère), mode combined : ancres et glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.combined.j_gain_pct.fetch.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil fetch (une passe, requête chère), mode combined : ancres et glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.combined.j_gain_pct.fetch.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil fetch (une passe, requête chère), mode combined : ancres et glouton à coût, décodage arrêté au morceau lu"
+        },
+        "cdca.combined.stored_gain_pct.code": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus code, profil archive, mode combined"
+        },
+        "cdca.combined.stored_gain_pct.binary": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus binary, profil archive, mode combined"
+        },
+        "cdca.combined.stored_gain_pct.small": {
+          "unit": "%",
+          "source": "1 − octets stockés (extents) ÷ octets stockés (une frame par morceau), corpus small, profil archive, mode combined"
+        },
+        "cdca.combined.extent_mean_kib.code": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus code, profil archive, mode combined"
+        },
+        "cdca.combined.extent_mean_kib.binary": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus binary, profil archive, mode combined"
+        },
+        "cdca.combined.extent_mean_kib.small": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus small, profil archive, mode combined"
+        },
+        "cdca.combined.extent_reuse.versions": {
+          "unit": "ratio",
+          "source": "part des extents de v2 dont la suite de ChunkId existe à l'identique dans v1 (corpus H6, profil archive, mode combined)"
+        },
+        "cdca.combined.transfer_amplification.versions": {
+          "unit": "ratio",
+          "source": "octets stockés des extents de v2 non réutilisables ÷ octets compressés des morceaux nouveaux (delta H6 par morceau, mode combined)"
         }
       }
     }

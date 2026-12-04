@@ -7,15 +7,19 @@
 //! les compresse et vérifie, morceau par morceau, que chaque frame restitue
 //! les `ChunkId` de la table. J est calculé exactement par
 //! `extent::evaluate` sur les frames réelles, pour trois profils de poids ;
-//! la ligne de base est l'archive v1 (une frame par morceau). Seuil de gain
+//! la ligne de base est l'archive v1 (une frame par morceau). Cinq modes
+//! ([`MODES`]) séparent les deux leviers : décodage arrêté au morceau lu
+//! (`prefix`), frontières ancrées sur le contenu (`anchor`, `anchor_cost`),
+//! et leur combinaison (`combined`). Seuil de gain
 //! non bloquant jusqu'à trois exécutions de référence (ADR-0009, ADR-0010).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use anyhow::{ensure, Context as _, Result};
 use vault_core::extent::{
-    self, chunk_stats, ChunkStat, CostWeights, ExtentParams, ExtentPlan, ReadWorkload,
-    ZstdPrefixSizer,
+    self, chunk_stats, BoundaryMode, ChunkStat, CostWeights, DecodeModel, ExtentParams, ExtentPlan,
+    ReadWorkload, ZstdPrefixSizer,
 };
 use vault_core::{codec, merkle, Archive, Hash, ParityOptions};
 
@@ -78,8 +82,55 @@ pub fn profile_params(profile: &str, logical: u64) -> ExtentParams {
         max_clear: extent::EXTENT_MAX,
         weights,
         workload,
+        decode: DecodeModel::WholeExtent,
+        boundary: BoundaryMode::Cost,
     }
 }
+
+/// Modes comparés : (nom, modèle de décodage, frontières). `cost` est le
+/// glouton v0 (ids de métriques historiques, sans préfixe de mode).
+pub const MODES: [(&str, DecodeModel, BoundaryMode); 5] = [
+    ("cost", DecodeModel::WholeExtent, BoundaryMode::Cost),
+    ("prefix", DecodeModel::Prefix, BoundaryMode::Cost),
+    (
+        "anchor",
+        DecodeModel::WholeExtent,
+        BoundaryMode::Anchor { bits: ANCHOR_BITS },
+    ),
+    (
+        "anchor_cost",
+        DecodeModel::WholeExtent,
+        BoundaryMode::AnchorCost { bits: ANCHOR_BITS },
+    ),
+    (
+        "combined",
+        DecodeModel::Prefix,
+        BoundaryMode::AnchorCost { bits: ANCHOR_BITS },
+    ),
+];
+
+/// Une ancre pour 8 morceaux en moyenne : avec des morceaux de 64 à
+/// 256 KiB, un extent ancré mesure le minimum plus environ 1 MiB.
+pub const ANCHOR_BITS: u8 = 3;
+
+/// Identifiant de métrique : historique pour `cost`, préfixé sinon.
+fn metric_id(mode: &str, rest: &str) -> String {
+    if mode == "cost" {
+        format!("cdca.{rest}")
+    } else {
+        format!("cdca.{mode}.{rest}")
+    }
+}
+
+fn with_mode(mut p: ExtentParams, decode: DecodeModel, boundary: BoundaryMode) -> ExtentParams {
+    p.decode = decode;
+    p.boundary = boundary;
+    p
+}
+
+/// Frames déjà compressées et vérifiées d'une archive, par plage de morceaux
+/// (partagées entre modes et profils).
+type FrameCache = HashMap<Range<u32>, Vec<u8>>;
 
 /// Plan matérialisé : frames réelles, vérifiées.
 struct Packed {
@@ -93,18 +144,45 @@ impl Packed {
     }
 }
 
-fn pack_plan(archive: &Archive, stats: &[ChunkStat], p: &ExtentParams) -> Result<Packed> {
+fn pack_plan(
+    archive: &Archive,
+    stats: &[ChunkStat],
+    p: &ExtentParams,
+    cache: &mut FrameCache,
+) -> Result<Packed> {
     let mut sizer = ZstdPrefixSizer::new(LEVEL, |i| archive.read_chunk(i));
     let plan = extent::plan_extents(stats, p, &mut sizer)?;
     plan.check(stats, p)?;
     let mut frames = Vec::with_capacity(plan.extents.len());
     for e in &plan.extents {
-        let frame = extent::compress_extent(archive, e, LEVEL)?;
-        extent::verify_extent(&frame, e, archive.chunks())
-            .with_context(|| format!("extent {:?}", e.chunks))?;
-        frames.push(frame);
+        if !cache.contains_key(&e.chunks) {
+            let frame = extent::compress_extent(archive, e, LEVEL)?;
+            extent::verify_extent(&frame, e, archive.chunks())
+                .with_context(|| format!("extent {:?}", e.chunks))?;
+            cache.insert(e.chunks.clone(), frame);
+        }
+        frames.push(cache[&e.chunks].clone());
     }
     Ok(Packed { plan, frames })
+}
+
+/// Lectures arrêtées sur un échantillon de morceaux : la sortie décodée doit
+/// valoir la fin du morceau dans l'extent, et le contenu son `ChunkId`.
+fn check_prefix_reads(archive: &Archive, packed: &Packed) -> Result<()> {
+    let step = (packed.plan.extents.len() / 32).max(1);
+    for (e, frame) in packed.plan.extents.iter().zip(&packed.frames).step_by(step) {
+        let mut end = 0u64;
+        for i in e.chunks.clone() {
+            end += u64::from(archive.chunks()[i as usize].len);
+            let r = extent::read_chunk_from_extent(frame, e, i, archive.chunks())?;
+            ensure!(
+                r.decoded == end,
+                "morceau {i} : {} octets décodés pour une fin à {end}",
+                r.decoded
+            );
+        }
+    }
+    Ok(())
 }
 
 fn logical_bytes(archive: &Archive) -> u64 {
@@ -212,7 +290,7 @@ fn file_digest(path: &std::path::Path) -> Result<blake3::Hash> {
 
 pub fn run(ctx: &mut Ctx) -> Result<Produced> {
     eprintln!(
-        "CDC-A : zstd {} niveau {LEVEL}, extents {}–{} KiB",
+        "CDC-A : zstd {} niveau {LEVEL}, extents {}–{} KiB, ancre {ANCHOR_BITS} bits",
         codec::zstd_version(),
         extent::EXTENT_MIN >> 10,
         extent::EXTENT_MAX >> 10
@@ -249,45 +327,52 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
         let logical = logical_bytes(&archive);
         let base = ExtentPlan::per_chunk(&stats);
         let base_stored: Vec<u64> = stats.iter().map(|s| u64::from(s.stored_len)).collect();
+        let mut cache = FrameCache::new();
 
-        for profile in PROFILES {
-            let p = profile_params(profile, logical);
-            let packed = pack_plan(&archive, &stats, &p)?;
-            let stored = packed.stored();
-            let j_base = extent::evaluate(&base, &stats, archive.files(), &base_stored, &p)?;
-            let j_plan = extent::evaluate(&packed.plan, &stats, archive.files(), &stored, &p)?;
-            out.push(Measured::scalar(
-                &format!("cdca.j_gain_pct.{profile}.{cat}"),
-                gain_pct(j_plan.j, j_base.j),
-            ));
-            if profile == "archive" {
+        for (mode, decode, boundary) in MODES {
+            for profile in PROFILES {
+                let p = with_mode(profile_params(profile, logical), decode, boundary);
+                let packed = pack_plan(&archive, &stats, &p, &mut cache)?;
+                let stored = packed.stored();
+                let j_base = extent::evaluate(&base, &stats, archive.files(), &base_stored, &p)?;
+                let j_plan = extent::evaluate(&packed.plan, &stats, archive.files(), &stored, &p)?;
                 out.push(Measured::scalar(
-                    &format!("cdca.stored_gain_pct.{cat}"),
-                    gain_pct(u128::from(j_plan.stored), u128::from(j_base.stored)),
+                    &metric_id(mode, &format!("j_gain_pct.{profile}.{cat}")),
+                    gain_pct(j_plan.j, j_base.j),
                 ));
-                let n = packed.plan.extents.len().max(1) as f64;
-                let clear: u64 = packed.plan.extents.iter().map(|e| e.clear_len).sum();
-                out.push(Measured::scalar(
-                    &format!("cdca.extent_mean_kib.{cat}"),
-                    clear as f64 / n / 1024.0,
-                ));
-            }
-            if profile == "montage" {
-                let samples = ctx.profile.lookup_samples;
-                let sampled = sampled_requests_per_read(
-                    &archive,
-                    &packed.plan,
-                    u64::from(p.workload.random_read_len),
-                    samples,
-                );
-                let exact = j_plan.requests as f64 / p.workload.random_reads as f64;
-                let gap = (sampled - exact).abs() / exact.max(f64::MIN_POSITIVE);
-                ensure!(
-                    gap <= 0.01,
-                    "CDC-A {cat} : requêtes par lecture échantillonnées {sampled:.4} \
-                     contre {exact:.4} attendues (écart {:.2} %)",
-                    gap * 100.0
-                );
+                if profile == "archive" {
+                    out.push(Measured::scalar(
+                        &metric_id(mode, &format!("stored_gain_pct.{cat}")),
+                        gain_pct(u128::from(j_plan.stored), u128::from(j_base.stored)),
+                    ));
+                    let n = packed.plan.extents.len().max(1) as f64;
+                    let clear: u64 = packed.plan.extents.iter().map(|e| e.clear_len).sum();
+                    out.push(Measured::scalar(
+                        &metric_id(mode, &format!("extent_mean_kib.{cat}")),
+                        clear as f64 / n / 1024.0,
+                    ));
+                    if decode == DecodeModel::Prefix {
+                        check_prefix_reads(&archive, &packed)
+                            .with_context(|| format!("CDC-A {mode} {cat} : lecture arrêtée"))?;
+                    }
+                }
+                if profile == "montage" {
+                    let samples = ctx.profile.lookup_samples;
+                    let sampled = sampled_requests_per_read(
+                        &archive,
+                        &packed.plan,
+                        u64::from(p.workload.random_read_len),
+                        samples,
+                    );
+                    let exact = j_plan.requests as f64 / p.workload.random_reads as f64;
+                    let gap = (sampled - exact).abs() / exact.max(f64::MIN_POSITIVE);
+                    ensure!(
+                        gap <= 0.01,
+                        "CDC-A {mode} {cat} : requêtes par lecture échantillonnées {sampled:.4} \
+                         contre {exact:.4} attendues (écart {:.2} %)",
+                        gap * 100.0
+                    );
+                }
             }
         }
         let hashes_after: Vec<Hash> = archive.chunks().iter().map(|c| c.hash).collect();
@@ -297,7 +382,7 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
     }
 
     // Versions (corpus H6) : rappel de déduplication et réutilisation des
-    // extents entre v1 et v2.
+    // extents entre v1 et v2, par mode.
     let v = h6::gen_versions(h6::SEED, ctx.profile.delta_bytes);
     let dir1 = ctx.materialize("delta-v1", h6::SEED, &v.v1)?;
     let dir2 = ctx.materialize("delta-v2", h6::SEED, &v.v2)?;
@@ -305,27 +390,43 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
     let (a2, _) = ctx.archive("delta-v2", &dir2, &opts)?;
     let old = Archive::open(&a1).context("ouverture de delta-v1")?;
     let new = Archive::open(&a2).context("ouverture de delta-v2")?;
-    let mut packed = Vec::new();
-    for a in [&old, &new] {
-        let stats = chunk_stats(a.chunks(), a.files());
-        let p = profile_params("archive", logical_bytes(a));
-        packed.push(pack_plan(a, &stats, &p)?);
-    }
     let table = h6::table_delta(&old, &new);
-    let ids_old = decoded_ids(&old, &packed[0])?;
-    let ids_new = decoded_ids(&new, &packed[1])?;
-    let from_extents: HashSet<Hash> = ids_new.difference(&ids_old).copied().collect();
-    let recall_delta = table.ids.symmetric_difference(&from_extents).count();
-    let known: HashSet<Vec<Hash>> = extent_keys(&old, &packed[0].plan).into_iter().collect();
-    let keys_new = extent_keys(&new, &packed[1].plan);
-    let mut reused = 0usize;
-    let mut fresh_stored = 0u64;
-    for (k, frame) in keys_new.iter().zip(&packed[1].frames) {
-        if known.contains(k) {
-            reused += 1;
-        } else {
-            fresh_stored += frame.len() as u64;
+    let mut caches = [FrameCache::new(), FrameCache::new()];
+    let mut recall_delta = 0usize;
+    for (mode, decode, boundary) in MODES {
+        let mut packed = Vec::new();
+        for (a, cache) in [&old, &new].into_iter().zip(caches.iter_mut()) {
+            let stats = chunk_stats(a.chunks(), a.files());
+            let p = with_mode(
+                profile_params("archive", logical_bytes(a)),
+                decode,
+                boundary,
+            );
+            packed.push(pack_plan(a, &stats, &p, cache)?);
         }
+        let ids_old = decoded_ids(&old, &packed[0])?;
+        let ids_new = decoded_ids(&new, &packed[1])?;
+        let from_extents: HashSet<Hash> = ids_new.difference(&ids_old).copied().collect();
+        recall_delta += table.ids.symmetric_difference(&from_extents).count();
+        let known: HashSet<Vec<Hash>> = extent_keys(&old, &packed[0].plan).into_iter().collect();
+        let keys_new = extent_keys(&new, &packed[1].plan);
+        let mut reused = 0usize;
+        let mut fresh_stored = 0u64;
+        for (k, frame) in keys_new.iter().zip(&packed[1].frames) {
+            if known.contains(k) {
+                reused += 1;
+            } else {
+                fresh_stored += frame.len() as u64;
+            }
+        }
+        out.push(Measured::scalar(
+            &metric_id(mode, "extent_reuse.versions"),
+            reused as f64 / keys_new.len().max(1) as f64,
+        ));
+        out.push(Measured::scalar(
+            &metric_id(mode, "transfer_amplification.versions"),
+            fresh_stored as f64 / table.compressed_bytes.max(1) as f64,
+        ));
     }
 
     out.push(Measured::scalar(
@@ -335,14 +436,6 @@ pub fn run(ctx: &mut Ctx) -> Result<Produced> {
     out.push(Measured::scalar(
         "cdca.dedup_recall_delta",
         recall_delta as f64,
-    ));
-    out.push(Measured::scalar(
-        "cdca.extent_reuse.versions",
-        reused as f64 / keys_new.len().max(1) as f64,
-    ));
-    out.push(Measured::scalar(
-        "cdca.transfer_amplification.versions",
-        fresh_stored as f64 / table.compressed_bytes.max(1) as f64,
     ));
     Ok(out)
 }
@@ -380,7 +473,8 @@ mod tests {
         let archive = Archive::open(&dst).unwrap();
         let stats = chunk_stats(archive.chunks(), archive.files());
         let p = profile_params("montage", logical_bytes(&archive));
-        let packed = pack_plan(&archive, &stats, &p).unwrap();
+        let packed = pack_plan(&archive, &stats, &p, &mut FrameCache::new()).unwrap();
+        check_prefix_reads(&archive, &packed).unwrap();
         assert!(packed.plan.extents.len() < stats.len());
         let exact = extent::evaluate(&packed.plan, &stats, archive.files(), &packed.stored(), &p)
             .unwrap()
