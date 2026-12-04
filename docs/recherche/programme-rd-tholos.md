@@ -225,7 +225,7 @@ erasure-coded archives*), si les mesures battent les bases.
 | TV-RD-004 | Échantillons bruts du banc (JSONL, environnement, commit, état du cache, graine) | p50/p95/p99 recalculables |
 | TV-RD-005 | Harnais CDC : fixe, FastCDC, SeqCDC, VectorCDC | mêmes corpus, frontières exportables |
 | TV-RD-006 | Corpus CDC pathologique (faible entropie, périodique, zéros, insertion/suppression/déplacement) | graines reproductibles |
-| TV-RD-007 | Packer d'extents v0 (glouton, 128 Kio–4 Mio, coût configurable) | `ChunkId` inchangé |
+| TV-RD-007 | Packer d'extents v0 (glouton, 128 Kio–4 Mio, coût configurable) : `vault_core::extent`, thèse CDC-A au banc, [ADR-0010](../adr/0010-mesure-h-cdc-a-extents.md) | `ChunkId` inchangé |
 | TV-RD-008 | Banc H9 v2 (serveur hors processus, 1/4/8 Gio, `tc netem`, Range/no-Range, ETag modifié, coupures) | bloquant pour toute revendication de débit |
 | TV-RD-009 | Machine à états du cache vérifié, vol unique, reprise après crash | aucun état ambigu |
 | TV-RD-010 | Fusion de plages (RTT vs surcharge) | tests d'intervalles chevauchants/adjacents |

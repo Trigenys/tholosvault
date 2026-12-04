@@ -46,6 +46,7 @@ exécutions au même commit produisent le même digest.
 | H7 dictionnaire zstd | non mesurée | prérequis : dictionnaire dans le format |
 | H8 décodage vs disque | non mesurée | prérequis : hôte et disque de référence |
 | H9 téléchargement conscient du format | mesurée | `h9.corrupt_chunk_cost` ≤ 1 morceau, `h9.resume_rebytes` = 0, `h9.root_mismatch_rejected` = 1 ; `h9.aggregate_throughput_ratio` ≥ 0,9 × `curl` parallèle (non bloquant, ADR-0006, requiert `curl`) |
+| CDC-A packing en extents (TV-RD-007) | mesurée | `cdca.chunkid_unchanged` = 1 et `cdca.dedup_recall_delta` = 0 (bloquantes) ; `cdca.j_gain_pct.archive.{code,binary,small}` ≥ 10 % (non bloquant jusqu'à trois exécutions de référence, [ADR-0010](../docs/adr/0010-mesure-h-cdc-a-extents.md)) ; informatives : `cdca.j_gain_pct.{montage,fetch}.*`, `cdca.stored_gain_pct.*`, `cdca.extent_mean_kib.*`, `cdca.extent_reuse.versions`, `cdca.transfer_amplification.versions` |
 
 Une métrique peut exiger une capacité de l'hôte (`requires` : `mount`, `fuse`, `winfsp`, `curl`). Absente,
 la métrique est **sautée** (valeur `—`, raison dans la colonne OK) et la thèse a le verdict

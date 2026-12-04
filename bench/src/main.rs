@@ -140,7 +140,7 @@ fn run(args: &Args) -> Result<bool> {
     let wanted = |id: &str| args.only.is_empty() || args.only.iter().any(|o| o == id);
     let mut produced: BTreeMap<String, Vec<report::Measured>> = BTreeMap::new();
     type Runner = fn(&mut Ctx) -> Result<Vec<report::Measured>>;
-    let runners: [(&str, Runner); 7] = [
+    let runners: [(&str, Runner); 8] = [
         ("H1", theses::h1::run),
         ("H2", theses::h2::run),
         ("H3", theses::h3::run),
@@ -148,6 +148,7 @@ fn run(args: &Args) -> Result<bool> {
         ("H5", theses::h5::run),
         ("H6", theses::h6::run),
         ("H9", theses::h9::run),
+        ("CDC-A", theses::cdca::run),
     ];
     for (id, runner) in runners {
         if !wanted(id) {

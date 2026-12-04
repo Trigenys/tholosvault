@@ -246,6 +246,116 @@
         "h9.fetch_s_per_gb": { "unit": "s/GB", "requires": "curl" },
         "h9.curl_s_per_gb": { "unit": "s/GB", "requires": "curl" }
       }
+    },
+    "CDC-A": {
+      "title": "Packing en extents : J réduit d'au moins 10 % sans perte de rappel",
+      "status": "measured",
+      "metrics": {
+        "cdca.j_gain_pct.archive.code": {
+          "unit": "%",
+          "threshold": {
+            "op": ">=",
+            "value": 10
+          },
+          "blocking": false,
+          "adr": "docs/adr/0010-mesure-h-cdc-a-extents.md",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil archive (lectures de 1 MiB, une passe complète) ; J = α·stocké + β·décompressé + γ·requêtes + δ·métadonnées, calculé exactement sur les frames réelles"
+        },
+        "cdca.j_gain_pct.archive.binary": {
+          "unit": "%",
+          "threshold": {
+            "op": ">=",
+            "value": 10
+          },
+          "blocking": false,
+          "adr": "docs/adr/0010-mesure-h-cdc-a-extents.md",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil archive (lectures de 1 MiB, une passe complète) ; J = α·stocké + β·décompressé + γ·requêtes + δ·métadonnées, calculé exactement sur les frames réelles"
+        },
+        "cdca.j_gain_pct.archive.small": {
+          "unit": "%",
+          "threshold": {
+            "op": ">=",
+            "value": 10
+          },
+          "blocking": false,
+          "adr": "docs/adr/0010-mesure-h-cdc-a-extents.md",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil archive (lectures de 1 MiB, une passe complète) ; J = α·stocké + β·décompressé + γ·requêtes + δ·métadonnées, calculé exactement sur les frames réelles"
+        },
+        "cdca.j_gain_pct.montage.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil montage (lectures de 4 KiB) ; J = α·stocké + β·décompressé + γ·requêtes + δ·métadonnées, calculé exactement sur les frames réelles"
+        },
+        "cdca.j_gain_pct.montage.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil montage (lectures de 4 KiB) ; J = α·stocké + β·décompressé + γ·requêtes + δ·métadonnées, calculé exactement sur les frames réelles"
+        },
+        "cdca.j_gain_pct.montage.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil montage (lectures de 4 KiB) ; J = α·stocké + β·décompressé + γ·requêtes + δ·métadonnées, calculé exactement sur les frames réelles"
+        },
+        "cdca.j_gain_pct.fetch.code": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus code, profil récupération distante (une passe, requête à 64 KiB-équivalent) ; J = α·stocké + β·décompressé + γ·requêtes + δ·métadonnées, calculé exactement sur les frames réelles"
+        },
+        "cdca.j_gain_pct.fetch.binary": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus binary, profil récupération distante (une passe, requête à 64 KiB-équivalent) ; J = α·stocké + β·décompressé + γ·requêtes + δ·métadonnées, calculé exactement sur les frames réelles"
+        },
+        "cdca.j_gain_pct.fetch.small": {
+          "unit": "%",
+          "source": "1 − J(extents) ÷ J(une frame par morceau), corpus small, profil récupération distante (une passe, requête à 64 KiB-équivalent) ; J = α·stocké + β·décompressé + γ·requêtes + δ·métadonnées, calculé exactement sur les frames réelles"
+        },
+        "cdca.stored_gain_pct.code": {
+          "unit": "%",
+          "source": "1 − octets stockés des extents ÷ octets stockés des morceaux, corpus code, plan du profil archive"
+        },
+        "cdca.stored_gain_pct.binary": {
+          "unit": "%",
+          "source": "1 − octets stockés des extents ÷ octets stockés des morceaux, corpus binary, plan du profil archive"
+        },
+        "cdca.stored_gain_pct.small": {
+          "unit": "%",
+          "source": "1 − octets stockés des extents ÷ octets stockés des morceaux, corpus small, plan du profil archive"
+        },
+        "cdca.extent_mean_kib.code": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus code, plan du profil archive"
+        },
+        "cdca.extent_mean_kib.binary": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus binary, plan du profil archive"
+        },
+        "cdca.extent_mean_kib.small": {
+          "unit": "KiB",
+          "source": "taille claire moyenne d'un extent, corpus small, plan du profil archive"
+        },
+        "cdca.chunkid_unchanged": {
+          "unit": "bool",
+          "threshold": {
+            "op": "==",
+            "value": 1
+          },
+          "blocking": true,
+          "source": "chaque frame d'extent décodée restitue les ChunkId de la table ; table, racine d'archive et octets de l'archive identiques avant et après"
+        },
+        "cdca.dedup_recall_delta": {
+          "unit": "count",
+          "threshold": {
+            "op": "==",
+            "value": 0
+          },
+          "blocking": true,
+          "source": "écart (différence symétrique) entre les morceaux nouveaux de v2 d'après les tables et d'après les identifiants recalculés depuis les extents décodés (corpus H6)"
+        },
+        "cdca.extent_reuse.versions": {
+          "unit": "ratio",
+          "source": "part des extents de v2 dont la suite de ChunkId existe à l'identique dans v1 (corpus H6, profil archive)"
+        },
+        "cdca.transfer_amplification.versions": {
+          "unit": "ratio",
+          "source": "octets stockés des extents de v2 non réutilisables ÷ octets compressés des morceaux nouveaux (delta H6 par morceau)"
+        }
+      }
     }
   }
 }

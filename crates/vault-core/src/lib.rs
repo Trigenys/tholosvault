@@ -8,7 +8,8 @@
 //! `docs/format/spec-v0.md`, `docs/format/spec-v1.md`.
 //!
 //! Hors périmètre : tier froid solide, dictionnaires, chiffrement. Chaque ajout
-//! passe par une version de format.
+//! passe par une version de format. Le module `extent` (plan d'extents
+//! expérimental, ADR-0010) est sans effet sur le format v1.
 
 pub mod admission;
 pub mod cache;
@@ -16,6 +17,7 @@ pub mod chunk;
 pub mod codec;
 pub mod diff;
 pub mod error;
+pub mod extent;
 pub mod format;
 pub mod merkle;
 pub mod parity;
@@ -30,6 +32,7 @@ pub use cache::{CacheStats, ChunkCache};
 pub use chunk::ChunkParams;
 pub use diff::{diff, ArchiveDiff, FileChange, FileDiff};
 pub use error::{Error, Result};
+pub use extent::{plan_extents, CostWeights, ExtentParams, ExtentPlan, ReadWorkload};
 pub use merkle::Hash;
 pub use parity::{Damage, Geometry, ParityOptions};
 pub use profile::{ContentProfile, RESERVE_CHOICES};

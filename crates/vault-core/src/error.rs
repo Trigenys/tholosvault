@@ -79,6 +79,9 @@ pub enum Error {
     #[error("paramètres de parité invalides : {0}")]
     BadParityParams(&'static str),
 
+    #[error("paramètres d'extents invalides : {0}")]
+    BadExtentParams(&'static str),
+
     #[error("archive sans section de parité : corruption détectée mais non réparable")]
     NoParity,
 
