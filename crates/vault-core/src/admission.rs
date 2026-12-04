@@ -117,7 +117,10 @@ fn layout(
         "profil codec ou découpage refusé",
     )?;
     let body_end = archive_len - (TRAILER_LEN * TRAILER_COPIES) as u64;
-    require(tail.len() == TRAILER_LEN * TRAILER_COPIES, "taille trailers")?;
+    require(
+        tail.len() == TRAILER_LEN * TRAILER_COPIES,
+        "taille trailers",
+    )?;
     let trailer = Trailer::decode(&tail[..TRAILER_LEN]).ok_or(Error::NoValidTrailer)?;
     require(
         Trailer::decode(&tail[TRAILER_LEN..]) == Some(trailer),
@@ -196,9 +199,8 @@ fn checked_tables(
     // Les racines décrivent l'ordre des références, pas seulement la
     // présence de morceaux. Aucune allocation proportionnelle aux feuilles.
     for file in &tables.files {
-        let root = merkle::merkle_root_iter(
-            file.chunks.iter().map(|&i| tables.chunks[i as usize].hash),
-        );
+        let root =
+            merkle::merkle_root_iter(file.chunks.iter().map(|&i| tables.chunks[i as usize].hash));
         require(root == Some(file.root), "racine de fichier incohérente")?;
     }
     let root = merkle::merkle_root_iter(
@@ -214,12 +216,7 @@ fn checked_tables(
     Ok(tables)
 }
 
-fn decode_chunk(
-    c: &ChunkEntry,
-    frame: &[u8],
-    index: u32,
-    limits: DecodeLimits,
-) -> Result<Vec<u8>> {
+fn decode_chunk(c: &ChunkEntry, frame: &[u8], index: u32, limits: DecodeLimits) -> Result<Vec<u8>> {
     let data = codec::decompress_bounded(frame, c.len as usize, index, limits)?;
     let actual = merkle::chunk_id(&data);
     if actual != c.hash {
@@ -240,7 +237,10 @@ fn read_region<R: Read + Seek>(source: &mut R, offset: u64, len: u64) -> Result<
         .map_err(|_| invalid("allocation lecture refusée"))?;
     buffer.resize(size, 0);
     require(
-        source.seek(SeekFrom::Start(offset)).map_err(Error::Output)? == offset,
+        source
+            .seek(SeekFrom::Start(offset))
+            .map_err(Error::Output)?
+            == offset,
         "position source incohérente",
     )?;
     source.read_exact(&mut buffer).map_err(Error::Output)?;
@@ -276,7 +276,14 @@ impl<'a> BoundedArchive<'a> {
         let file_bytes = &bytes[trailer.file_table_off as usize..trailer.hash_table_off as usize];
         let hash_bytes =
             &bytes[trailer.hash_table_off as usize..(body_end - trailer.parity_len as usize)];
-        let tables = checked_tables(&header, &trailer, chunk_bytes, file_bytes, hash_bytes, limits)?;
+        let tables = checked_tables(
+            &header,
+            &trailer,
+            chunk_bytes,
+            file_bytes,
+            hash_bytes,
+            limits,
+        )?;
         Ok(Self {
             bytes,
             tables,
@@ -340,7 +347,11 @@ impl<R: Read + Seek> SnapshotArchive<R> {
         let header_bytes = read_region(&mut source, 0, HEADER_LEN as u64)?;
         let tail = read_region(&mut source, len - tail_len, tail_len)?;
         let (header, trailer) = layout(len, &header_bytes, &tail, limits)?;
-        let chunk = read_region(&mut source, trailer.chunk_index_off, trailer.chunk_index_len)?;
+        let chunk = read_region(
+            &mut source,
+            trailer.chunk_index_off,
+            trailer.chunk_index_len,
+        )?;
         let files = read_region(&mut source, trailer.file_table_off, trailer.file_table_len)?;
         let hashes = read_region(&mut source, trailer.hash_table_off, trailer.hash_table_len)?;
         let tables = checked_tables(&header, &trailer, &chunk, &files, &hashes, limits)?;

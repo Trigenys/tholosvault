@@ -181,8 +181,11 @@ fn snapshot_reader_matches_slice_and_writer_without_reading_payload_at_open() {
         read_bytes: Rc::clone(&counter),
     };
     let mut snapshot = SnapshotArchive::open(source, limits()).unwrap();
-    let expected_reads = 64 + (TRAILER_LEN * TRAILER_COPIES) as u64
-        + trailer.chunk_index_len + trailer.file_table_len + trailer.hash_table_len;
+    let expected_reads = 64
+        + (TRAILER_LEN * TRAILER_COPIES) as u64
+        + trailer.chunk_index_len
+        + trailer.file_table_len
+        + trailer.hash_table_len;
     assert_eq!(counter.get() as u64, expected_reads);
     assert!(counter.get() < bytes.len());
     let slice = BoundedArchive::open(&bytes, limits()).unwrap();
@@ -195,8 +198,12 @@ fn snapshot_reader_matches_slice_and_writer_without_reading_payload_at_open() {
     }
     let file = fs::File::open(path).unwrap();
     assert!(SnapshotArchive::open(file, limits()).is_ok());
-    assert!(SnapshotArchive::open(Cursor::new(bytes), AdmissionLimits {
-        archive_bytes: 1,
-        ..limits()
-    }).is_err());
+    assert!(SnapshotArchive::open(
+        Cursor::new(bytes),
+        AdmissionLimits {
+            archive_bytes: 1,
+            ..limits()
+        }
+    )
+    .is_err());
 }
