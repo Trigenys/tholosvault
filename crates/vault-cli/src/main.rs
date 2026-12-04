@@ -118,6 +118,10 @@ enum Cmd {
         /// Ne pas télécharger la section de parité.
         #[arg(long)]
         no_parity: bool,
+        /// À la reprise, fusionner en une requête les unités manquantes séparées
+        /// d'au plus cette taille, ex. 64k (relit des octets déjà vérifiés).
+        #[arg(long)]
+        request_gap: Option<String>,
         /// Afficher le plan sans rien écrire.
         #[arg(long)]
         plan: bool,
@@ -261,6 +265,7 @@ fn main() -> Result<()> {
             connections,
             limit,
             no_parity,
+            request_gap,
             plan,
             restart,
             quiet,
@@ -271,6 +276,7 @@ fn main() -> Result<()> {
             connections,
             limit,
             no_parity,
+            request_gap,
             plan,
             restart,
             quiet,

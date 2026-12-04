@@ -4,6 +4,8 @@
 
 use std::ops::Range;
 
+use crate::coalesce::CoalesceParams;
+
 use vault_core::format::{Trailer, HEADER_LEN, TRAILER_COPIES, TRAILER_LEN};
 use vault_core::ArchiveTables;
 
@@ -12,6 +14,11 @@ use crate::error::{Error, Result};
 pub const TRAILER_TAIL_LEN: u64 = (TRAILER_LEN * TRAILER_COPIES) as u64;
 /// Taille cible d'un segment (une requête).
 pub const DEFAULT_SEGMENT_BYTES: u64 = 8 * 1024 * 1024;
+/// Trou recommandé entre deux unités manquantes d'une même requête : coût
+/// d'une requête sur réseau local (0,5 ms × 1 Gbit/s ≈ 64 Kio), voir
+/// `docs/recherche/mesure-requetes.md`. Pas activé par défaut : combler un trou
+/// relit des unités déjà vérifiées, ce que l'invariant H9a (ADR-0005) exclut.
+pub const RECOMMENDED_REQUEST_GAP_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnitKind {
@@ -155,13 +162,29 @@ impl Plan {
     /// Regroupe les unités dont `missing(i)` est vrai en segments contigus
     /// d'au plus `segment_bytes` (une unité plus grande forme son propre segment).
     pub fn segments(&self, segment_bytes: u64, missing: impl Fn(usize) -> bool) -> Vec<Segment> {
+        let p = CoalesceParams {
+            max_gap: 0,
+            max_len: segment_bytes,
+        };
+        self.segments_with(p, missing)
+    }
+
+    /// Regroupe les unités dont `missing(i)` est vrai en requêtes selon `p`
+    /// (règle de [`CoalesceParams::joins`]). Un segment peut alors enjamber des
+    /// unités déjà présentes : leurs octets sont reçus puis ignorés, ils ne
+    /// figurent pas dans `Segment::units`.
+    pub fn segments_with(
+        &self,
+        p: CoalesceParams,
+        missing: impl Fn(usize) -> bool,
+    ) -> Vec<Segment> {
         let mut out: Vec<Segment> = Vec::new();
         for (i, u) in self.units.iter().enumerate() {
             if !missing(i) {
                 continue;
             }
             if let Some(last) = out.last_mut() {
-                if last.range.end == u.range.start && last.len() + u.len() <= segment_bytes {
+                if p.joins(&last.range, &u.range) {
                     last.range.end = u.range.end;
                     last.units.push(i);
                     continue;
@@ -173,6 +196,15 @@ impl Plan {
             });
         }
         out
+    }
+
+    /// Octets des unités d'un ensemble de segments (sans les trous enjambés).
+    pub fn unit_bytes(&self, segments: &[Segment]) -> u64 {
+        segments
+            .iter()
+            .flat_map(|s| &s.units)
+            .map(|&i| self.units[i].len())
+            .sum()
     }
 }
 
@@ -294,5 +326,37 @@ mod tests {
         let segs = p.segments(45, |_| true);
         assert_eq!(segs[0].units, vec![0]);
         assert_eq!(segs[1].units, vec![1, 2]);
+    }
+
+    #[test]
+    fn segments_with_gap_span_present_units() {
+        let (t, tb, len) = fixture(&[10, 20, 30, 40], 0);
+        let p = Plan::build(&t, &tb, len, 1024).unwrap();
+        // Unité 2 (Chunk(1), 20 octets) déjà présente.
+        let small = CoalesceParams {
+            max_gap: 19,
+            max_len: u64::MAX,
+        };
+        assert_eq!(p.segments_with(small, |i| i != 2).len(), 2);
+        let big = CoalesceParams {
+            max_gap: 20,
+            max_len: u64::MAX,
+        };
+        let segs = p.segments_with(big, |i| i != 2);
+        assert_eq!(segs.len(), 1);
+        assert_eq!(segs[0].units, vec![0, 1, 3, 4, 5, 6]);
+        assert_eq!(segs[0].range, 0..len);
+        assert_eq!(p.unit_bytes(&segs), len - 20);
+        // Sans trou, identique à `segments`.
+        assert_eq!(
+            p.segments_with(
+                CoalesceParams {
+                    max_gap: 0,
+                    max_len: 45
+                },
+                |_| true
+            ),
+            p.segments(45, |_| true)
+        );
     }
 }

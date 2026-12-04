@@ -44,6 +44,13 @@ impl CoalesceParams {
             max_len: u64::MAX,
         }
     }
+
+    /// Vrai si `next`, qui commence à la fin de `last` ou après, doit rejoindre
+    /// `last` dans la même requête : trou au plus `max_gap`, plage fusionnée au
+    /// plus `max_len`.
+    pub fn joins(&self, last: &Range<u64>, next: &Range<u64>) -> bool {
+        next.start - last.end <= self.max_gap && next.end - last.start <= self.max_len
+    }
 }
 
 /// Fusionne des plages d'octets en requêtes. L'entrée peut être dans le
@@ -60,8 +67,7 @@ pub fn coalesce(ranges: &[Range<u64>], p: CoalesceParams) -> Vec<Range<u64>> {
                 last.end = last.end.max(r.end);
                 continue;
             }
-            let gap = r.start - last.end;
-            if gap <= p.max_gap && r.end - last.start <= p.max_len {
+            if p.joins(last, &r) {
                 last.end = r.end;
                 continue;
             }

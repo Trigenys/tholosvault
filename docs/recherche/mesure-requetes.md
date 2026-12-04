@@ -119,8 +119,14 @@ seuil ») :
 
 ## 8. Suite
 
-- Câbler `coalesce` dans le fetcher (`vault-fetch`) et le lecteur partiel (TV-RD-012), avec `g`
-  estimé à l'exécution (RTT et débit observés).
+- Fait : le fetcher (`vault-fetch`) fusionne les unités manquantes d'une reprise selon
+  `FetchOptions::request_gap_bytes` (`tholos fetch --request-gap 64k`). Désactivé par défaut : combler
+  un trou relit des unités déjà vérifiées, ce que l'invariant H9a (ADR-0005) exclut. Un test de reprise
+  sur serveur HTTP local vérifie une requête évitée et une destination identique. Un téléchargement
+  neuf est entièrement contigu : la fusion n'y change rien.
+- Reste : le lecteur partiel à la demande (TV-RD-012, pas encore écrit), où W2 et W3 se jouent, et
+  l'estimation de `g` à l'exécution (RTT et débit observés). Activer la fusion par défaut demande un
+  amendement de l'ADR-0005.
 - Placement par trace dans le packer : nécessite une trace d'accès en entrée et une décision de
   format (ADR) sur l'ordre physique des morceaux.
 - Mesurer en conditions réseau réelles (banc H9 v2, TV-RD-008).
