@@ -47,7 +47,8 @@ def compile_references(checkout, work, tools):
     executables = []
     for signedness in ("signed", "unsigned"):
         exe = work / f"extrema-{signedness}"
-        call(["g++", "-std=c++17", "-O2", f"-f{signedness}-char",
+        call(["g++", "-std=c++17", "-O2", "-U__SSE3__", "-U__AVX2__",
+              "-U__AVX512F__", "-U__ARM_NEON", "-U__ALTIVEC__", f"-f{signedness}-char",
               "-I", work, tools / "extrema_driver.cpp", "-o", exe])
         executables.append(exe)
     return executables, sources
