@@ -9,9 +9,7 @@ du checkout au run, les paramètres scientifiques et l'identité du run CI
 sont séparés. Un checkout propre ne prouve pas l'origine du binaire :
 l'empreinte n'est pas une attestation cryptographique de compilation.
 Les champs indisponibles restent null ou unknown ; aucun environnement
-complet, secret ou chemin local n'est publié. RAM et version du noyau
-Windows restent indisponibles dans cette tranche ; le modèle CPU Windows
-est celui fourni par PROCESSOR_IDENTIFIER.
+complet, secret ou chemin local n'est publié. Sous Windows, RAM visible et version OS proviennent de Win32_OperatingSystem (CIM) ; les valeurs sont null si la requête échoue. Le modèle CPU Windows est celui fourni par PROCESSOR_IDENTIFIER. Référence : https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-operatingsystem.
 
 ## Protocole cache et bruit
 
@@ -43,6 +41,6 @@ prédéclaré, répéter sur plusieurs processus et rapporter incertitude et
 ## Restant avant clôture
 
 Recalcul indépendant des quantiles depuis les artefacts, répétitions
-scalaires, états de cache contrôlés, instrumentation hôte Windows,
+scalaires, états de cache contrôlés, qualification de l'instrumentation hôte Windows,
 validation du bundle (TV-RD-027), qualification sur matériel de référence.
 Ne pas confondre preuve de correction et preuve d'amélioration.

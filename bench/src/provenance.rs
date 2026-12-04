@@ -48,10 +48,13 @@ fn checkout_state(status: Option<&str>) -> &'static str {
 fn cpu_model() -> Option<String> {
     #[cfg(target_os = "linux")]
     {
-        fs::read_to_string("/proc/cpuinfo").ok()?.lines().find_map(|line| {
-            let (key, value) = line.split_once(':')?;
-            (key.trim() == "model name").then(|| value.trim().to_string())
-        })
+        fs::read_to_string("/proc/cpuinfo")
+            .ok()?
+            .lines()
+            .find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                (key.trim() == "model name").then(|| value.trim().to_string())
+            })
     }
     #[cfg(windows)]
     {
@@ -73,9 +76,44 @@ fn ram_bytes() -> Option<u64> {
         })?;
         kib.checked_mul(1024)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        windows_os()?
+            .get("TotalVisibleMemorySize")?
+            .as_u64()?
+            .checked_mul(1024)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         None
+    }
+}
+
+#[cfg(windows)]
+fn windows_os() -> Option<serde_json::Value> {
+    let output = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-CimInstance Win32_OperatingSystem | Select-Object Version,TotalVisibleMemorySize | ConvertTo-Json -Compress",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+fn kernel_version() -> Option<String> {
+    #[cfg(windows)]
+    {
+        Some(windows_os()?.get("Version")?.as_str()?.to_owned())
+    }
+    #[cfg(not(windows))]
+    {
+        command("uname", &["-r"])
     }
 }
 
@@ -85,7 +123,10 @@ fn env_value(key: &str) -> Option<String> {
 
 pub(super) fn write(dir: &Path, config_bytes: &[u8], args: &Args) -> Result<()> {
     let checkout = command("git", &["rev-parse", "HEAD"]);
-    let status = command("git", &["status", "--porcelain", "--untracked-files=normal"]);
+    let status = command(
+        "git",
+        &["status", "--porcelain", "--untracked-files=normal"],
+    );
     let config_hash = blake3::hash(config_bytes).to_hex().to_string();
     let digest = binary_digest()?;
     let document = json!({
@@ -113,7 +154,7 @@ pub(super) fn write(dir: &Path, config_bytes: &[u8], args: &Args) -> Result<()> 
             "arch": std::env::consts::ARCH,
             "cpu_model": cpu_model(),
             "ram_bytes": ram_bytes(),
-            "kernel": if cfg!(unix) { command("uname", &["-r"]) } else { None },
+            "kernel": kernel_version(),
             "curl_version": command("curl", &["--version"])
         },
         "cache_policy": {
@@ -156,10 +197,16 @@ mod tests {
         };
         let bytes = b"{ \"example\": 1 }\n";
         write(dir.path(), bytes, &args).unwrap();
-        assert_eq!(fs::read(dir.path().join("config.used.json")).unwrap(), bytes);
+        assert_eq!(
+            fs::read(dir.path().join("config.used.json")).unwrap(),
+            bytes
+        );
         let doc: serde_json::Value =
             serde_json::from_slice(&fs::read(dir.path().join("provenance.json")).unwrap()).unwrap();
-        assert_eq!(doc["config_blake3"], blake3::hash(bytes).to_hex().to_string());
+        assert_eq!(
+            doc["config_blake3"],
+            blake3::hash(bytes).to_hex().to_string()
+        );
         assert_eq!(doc["cache_policy"]["cold_cache_claim_allowed"], false);
         assert_eq!(doc["parameters"]["only"][0], "H1");
     }
