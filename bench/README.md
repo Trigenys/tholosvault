@@ -103,3 +103,7 @@ Les percentiles bruts ne constituent pas une estimation robuste de la queue avec
 conserver le nombre d'échantillons et ne pas assimiler un p99 par tranches au p99 global.
 Le fichier `.samples.raw` couvre les latences effectivement enregistrées par les thèses, et non
 encore chaque répétition de toutes les métriques scalaires.
+
+## Intégrité du cache des corpus
+
+Avant réutilisation, `materialize` compare tous les chemins et les octets réels au générateur, indépendamment du marqueur `.digest`. Fichiers absents, modifiés et entrées supplémentaires ordinaires entraînent une régénération ; liens rencontrés pendant la vérification et racines non ordinaires sont refusés. Les digests historiques ne changent pas. Le répertoire des corpus doit être privé au processus, sans modification concurrente ; ce contrôle n'est pas une protection contre un écrivain hostile. Les lectures de validation précèdent les chronométrages et peuvent réchauffer le cache disque : ce protocole ne constitue donc pas une mesure cold-cache.
