@@ -40,3 +40,9 @@ Journal en ajout seulement. Chaque session ajoute une entrée datée en fin de f
 ## 2026-12-04 — ST-07 : pont snapshot interprocessus (laboratoire)
 
 - #39/#74/#77 intégrées, vérification des SHA et preuves CI de PR ; banc Python/Rust sur descripteur hérité ajouté, sans ABI C ni nouvelle dépendance. Test multiplateforme dans CI AppFactory existante. Pas d'activation Virtual Learn ; qualification des droits, du manifeste, des limites de ressources et de la parité encore ouverte.
+
+## 2026-12-04 — R&D TholosCDC : références scalaires et antériorités
+
+- #80, #85, #87 fusionnées. CI 47307753393 : sept jobs verts, 56/56 fichiers avec frontières SeqCDC conformes au C++ épinglé ; calibrations 16/128 Kio confirmées. Ne pas utiliser le port MIT divergent comme référence équivalente.
+- Qualification AE-Max/Min, RAM, MAXP ajoutée sur branche R&D ; mêmes corpus, calibration hors évaluation, plafond partagé mais minima distincts. Artefact cdc-extrema.json à examiner ; pas de résultats annoncés avant validation.
+- Reste : contrôle des frontières SIMD contre scalaire, qualification corpus réels et mesure équitable du débit. Pas de changement du format ni du moteur de production.

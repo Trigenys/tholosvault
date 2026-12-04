@@ -170,6 +170,9 @@ jobs:
       - name: Qualification différentielle et calibration SeqCDC
         if: matrix.os == 'ubuntu-latest'
         run: python bench/tools/seqcdc/qualify.py --cpp .rd-upstream/dedup-bench --rust .rd-upstream/seqcdc-rs --out bench/results/live-ci/seqcdc-qualification.json --comparison bench/results/live-ci/cdc-comparison.json --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json
+      - name: Qualification scalaire AE RAM MAXP et calibration indépendante
+        if: matrix.os == 'ubuntu-latest'
+        run: python bench/tools/seqcdc/qualify_extrema.py --cpp .rd-upstream/dedup-bench --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json --comparison bench/results/live-ci/cdc-comparison.json --out bench/results/live-ci/cdc-extrema.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -183,5 +186,6 @@ jobs:
             bench/results/live-ci/config.used.json
             bench/results/live-ci/seqcdc-qualification.json
             bench/results/live-ci/cdc-comparison.json
+            bench/results/live-ci/cdc-extrema.json
             bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json
           if-no-files-found: error
