@@ -182,18 +182,16 @@ mod tests {
         let base = &files[0].1;
         let at = m["edits"]["insert.bin"]["at"].as_u64().unwrap() as usize;
         let mut inserted = files[1].1.clone();
-        inserted.drain(at..at + EDIT);
+        drop(inserted.drain(at..at + EDIT));
         assert_eq!(&inserted, base);
         let mut deleted = files[2].1.clone();
-        deleted.splice(at..at, base[at..at + EDIT].iter().copied());
+        drop(deleted.splice(at..at, base[at..at + EDIT].iter().copied()));
         assert_eq!(&deleted, base);
         let from = m["edits"]["move.bin"]["from"].as_u64().unwrap() as usize;
-        let to = m["edits"]["move.bin"]["to_after_removal"]
-            .as_u64()
-            .unwrap() as usize;
+        let to = m["edits"]["move.bin"]["to_after_removal"].as_u64().unwrap() as usize;
         let mut moved = files[3].1.clone();
         let block: Vec<_> = moved.drain(to..to + MOVE).collect();
-        moved.splice(from..from, block);
+        drop(moved.splice(from..from, block));
         assert_eq!(&moved, base);
     }
 }
