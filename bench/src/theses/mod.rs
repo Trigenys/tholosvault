@@ -10,6 +10,7 @@ use vault_core::{pack_dir, PackOptions, PackSummary, ParityOptions};
 use crate::corpus::{self, Files};
 use crate::report::{CorpusOut, Environment, Measured, Profile, Sample};
 
+pub mod cdca;
 pub mod h1;
 pub mod h2;
 pub mod h3;

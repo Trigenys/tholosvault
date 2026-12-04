@@ -225,7 +225,7 @@ erasure-coded archives*), si les mesures battent les bases.
 | TV-RD-004 | Échantillons bruts du banc (JSONL, environnement, commit, état du cache, graine) | p50/p95/p99 recalculables |
 | TV-RD-005 | Harnais CDC : fixe, FastCDC, SeqCDC, VectorCDC | mêmes corpus, frontières exportables |
 | TV-RD-006 | Corpus CDC pathologique (faible entropie, périodique, zéros, insertion/suppression/déplacement) | graines reproductibles |
-| TV-RD-007 | Packer d'extents v0 (glouton, 128 Kio–4 Mio, coût configurable) | `ChunkId` inchangé |
+| TV-RD-007 | Packer d'extents v0 (glouton, 128 Kio–4 Mio, coût configurable) : `vault_core::extent`, décodage arrêté au morceau lu et frontières ancrées (modes comparés), thèse CDC-A au banc, [ADR-0010](../adr/0010-mesure-h-cdc-a-extents.md) ; plafond borné sur corpus réel ([fondamentaux, § 7](fondamentaux-compression-archivage.md#7-mesures)) | `ChunkId` inchangé |
 | TV-RD-008 | Banc H9 v2 (serveur hors processus, 1/4/8 Gio, `tc netem`, Range/no-Range, ETag modifié, coupures) | bloquant pour toute revendication de débit |
 | TV-RD-009 | Machine à états du cache vérifié, vol unique, reprise après crash | aucun état ambigu |
 | TV-RD-010 | Fusion de plages (RTT vs surcharge) | tests d'intervalles chevauchants/adjacents |
@@ -236,7 +236,7 @@ erasure-coded archives*), si les mesures battent les bases.
 | TV-RD-015 | Source inter-versions (frame puis chunk clair dans N archives) | H-Repair-A mesurée |
 | TV-RD-016 | Injecteur de fautes dans les métadonnées de parité | carte de récupérabilité |
 | TV-RD-017 | Modes exact/content | content refusé quand une racine exacte est exigée |
-| TV-RD-018 | Banc dictionnaires zstd | taille nette dictionnaire inclus, décodage p95/p99 |
+| TV-RD-018 | Banc dictionnaires zstd ; premières mesures : 21–24 % sur petits fichiers réels ([fondamentaux, § 7](fondamentaux-compression-archivage.md#7-mesures)) | taille nette dictionnaire inclus, décodage p95/p99 |
 | TV-RD-019 | Contournement de compression (estimateur d'incompressibilité) | seuil sur gain net |
 | TV-RD-020 | API `SemanticAdapter` (ABI versionnée, limites de ressources) | invariant aller-retour |
 | TV-RD-021 | Spike `preflate-rs` sur ZIP/PNG/PDF/DOCX publics | 100 % bit-exact |
