@@ -134,6 +134,11 @@ jobs:
       - name: Thèses H1–H9, profil ci (seuils bloquants, montage exigé)
         shell: bash
         run: cargo run -p vault-bench --release --locked --quiet -- --profile ci --require-env mount --out bench/results/live-ci --summary-md "$GITHUB_STEP_SUMMARY"
+      - name: Tests du vérificateur indépendant
+        run: python -m unittest discover -s bench/tools -p test_verify_samples.py
+      - name: Recalcul des percentiles depuis les échantillons bruts
+        if: ${{ !cancelled() && hashFiles('bench/results/live-ci/ci.json') != '' }}
+        run: python bench/tools/verify_samples.py bench/results/live-ci/ci.json bench/results/live-ci/ci.samples.raw --require-samples
       - uses: actions/upload-artifact@v4
         if: always()
         with:
