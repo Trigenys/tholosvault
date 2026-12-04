@@ -147,6 +147,25 @@ jobs:
       - name: Recalcul des métriques dérivées
         if: ${{ !cancelled() && hashFiles('bench/results/live-ci/ci.json') != '' }}
         run: python bench/tools/verify_ratios.py bench/results/live-ci
+      - name: Sources SeqCDC universitaires épinglées
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/checkout@v4
+        with:
+          repository: UWASL/dedup-bench
+          ref: 8e2697cbf6332ac5da6dc615bfab82a720e820e4
+          path: .rd-upstream/dedup-bench
+          persist-credentials: false
+      - name: Source SeqCDC Rust épinglée
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/checkout@v4
+        with:
+          repository: puntakana/seqcdc-rs
+          ref: f1d3e33cb29b08daf27c77aca98261d85e48ba65
+          path: .rd-upstream/seqcdc-rs
+          persist-credentials: false
+      - name: Qualification différentielle et calibration SeqCDC
+        if: matrix.os == 'ubuntu-latest'
+        run: python bench/tools/seqcdc/qualify.py --cpp .rd-upstream/dedup-bench --rust .rd-upstream/seqcdc-rs --out bench/results/live-ci/seqcdc-qualification.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -158,4 +177,5 @@ jobs:
             bench/results/live-ci/repetitions.json
             bench/results/live-ci/provenance.json
             bench/results/live-ci/config.used.json
+            bench/results/live-ci/seqcdc-qualification.json
           if-no-files-found: error
