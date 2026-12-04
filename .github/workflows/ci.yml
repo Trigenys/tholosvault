@@ -54,6 +54,11 @@ jobs:
       # L'app desktop (webkit2gtk, front construit) a son propre job, gate `desktop`.
       - run: cargo clippy --workspace --exclude vault-desktop --all-targets -- -D warnings
       - run: cargo test --workspace --exclude vault-desktop --quiet
+      - name: Pont snapshot Python/Rust (laboratoire)
+        run: |
+          cargo build --locked -p vault-core --example snapshot_bridge
+          cargo build --locked -p vault-cli --bin tholos
+          python crates/vault-core/tests/snapshot_bridge_lab.py
       - name: vault-core sans la fonctionnalité parallel (sortie identique)
         if: matrix.os == 'ubuntu-latest'
         run: cargo test -p vault-core --no-default-features --quiet
