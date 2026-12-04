@@ -279,3 +279,16 @@ résolution, prévention vérifiable, leçon généralisée. À consulter avant 
   révélé qu'un argument de liaison (`/DELAYLOAD`) émis par une bibliothèque ne protège pas les
   binaires qui l'embarquent : le binaire final doit l'émettre lui-même, et la CI doit démarrer le
   binaire **avant** d'installer le pilote.
+
+### B-004 — H-CDC-A : un seuil de compression fixé au-dessus de sa borne (2026-12-04)
+- **Mesure** : sur le banc, les extents gagnent 9 à 10 % d'octets stockés sur le code, mais seulement 1,6 à
+  2,6 % de J archive. Sur corpus réel (sources Rust), même le flux solide sans coût de décodage plafonne à
+  0,38 × 24,7 % ≈ 9,4 % de J. En effet, 61 % de J sont des requêtes (au moins une par fichier), et la
+  compression ne les touche pas ([fondamentaux, § 7](../recherche/fondamentaux-compression-archivage.md)).
+- **Cause racine** : le seuil de 10 % a été fixé sans calculer la borne `part stockée × gain du flux solide`.
+  Le corpus synthétique masquait aussi l'écart avec le réel : 12,2 % contre 19,9 % pour les extents.
+- **Décision** : H-CDC-A réfutée et bornée (ADR-0010). La piste dictionnaire passe à TV-RD-018. La fusion de
+  plages devient une hypothèse distincte.
+- **Leçon** : avant de fixer le seuil d'une hypothèse de compression, mesurer la décomposition de J et le
+  plafond solide au même niveau zstd, sur au moins un corpus réel (`bench/examples/plafonds.rs`). Un seuil
+  au-dessus de la borne se corrige avant le banc, pas après.
