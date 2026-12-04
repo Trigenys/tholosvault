@@ -36,7 +36,10 @@ fn writer_roundtrip_with_bounded_reader() {
     for (name, data) in expected {
         let index = archive.files().iter().position(|f| f.path == name).unwrap();
         let mut out = Vec::new();
-        assert_eq!(archive.write_file_to(index, &mut out).unwrap(), data.len() as u64);
+        assert_eq!(
+            archive.write_file_to(index, &mut out).unwrap(),
+            data.len() as u64
+        );
         assert_eq!(out, data);
     }
     assert!(archive.read_chunk(u32::MAX).is_err());
@@ -52,15 +55,42 @@ fn writer_archive_respects_consumer_limits() {
     let bytes = fs::read(path).unwrap();
     let baseline = limits();
     for policy in [
-        AdmissionLimits { archive_bytes: 1, ..baseline },
-        AdmissionLimits { table_bytes: 1, ..baseline },
-        AdmissionLimits { parity_bytes: 0, ..baseline },
-        AdmissionLimits { files: 1, ..baseline },
-        AdmissionLimits { chunks: 1, ..baseline },
-        AdmissionLimits { references: 1, ..baseline },
-        AdmissionLimits { path_bytes: 1, ..baseline },
-        AdmissionLimits { file_bytes: 1, ..baseline },
-        AdmissionLimits { expanded_bytes: 1, ..baseline },
+        AdmissionLimits {
+            archive_bytes: 1,
+            ..baseline
+        },
+        AdmissionLimits {
+            table_bytes: 1,
+            ..baseline
+        },
+        AdmissionLimits {
+            parity_bytes: 0,
+            ..baseline
+        },
+        AdmissionLimits {
+            files: 1,
+            ..baseline
+        },
+        AdmissionLimits {
+            chunks: 1,
+            ..baseline
+        },
+        AdmissionLimits {
+            references: 1,
+            ..baseline
+        },
+        AdmissionLimits {
+            path_bytes: 1,
+            ..baseline
+        },
+        AdmissionLimits {
+            file_bytes: 1,
+            ..baseline
+        },
+        AdmissionLimits {
+            expanded_bytes: 1,
+            ..baseline
+        },
     ] {
         assert!(BoundedArchive::open(&bytes, policy).is_err());
     }
