@@ -36,3 +36,7 @@ Journal en ajout seulement. Chaque session ajoute une entrée datée en fin de f
 ## 2026-11-16 12:34 — Domaine : sous-domaine de trigenys.com
 
 - Pas d'achat de tholosvault.com : landing sur `tholosvault.trigenys.com`, console sur `console.tholosvault.trigenys.com` (DNS Spaceship, CNAME à créer au déploiement). nom.md et ADR-0002 mis à jour.
+
+## 2026-12-04 — ST-07 : pont snapshot interprocessus (laboratoire)
+
+- #39/#74/#77 intégrées, vérification des SHA et preuves CI de PR ; banc Python/Rust sur descripteur hérité ajouté, sans ABI C ni nouvelle dépendance. Test multiplateforme dans CI AppFactory existante. Pas d'activation Virtual Learn ; qualification des droits, du manifeste, des limites de ressources et de la parité encore ouverte.
