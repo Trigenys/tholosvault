@@ -70,3 +70,14 @@ Sources amont identifiées le 4 décembre 2026 :
 Aucun code tiers importé ; contrôler notices et dépendances avant
 réutilisation. La fidélité de la bibliothèque Rust au code universitaire
 n'est pas démontrée.
+
+## Extension SeqCDC expérimentale
+
+Le troisième candidat est `seqcdc-scalar-rust-candidate` : implémentation
+scalaire de recherche, sans dépendance au port MIT divergent. Les paramètres
+sont publiés dans `seqcdc_parameters` ; l'ordre de mesure tourne entre
+les trois candidats. La CI Ubuntu contrôle la sélection de la calibration
+et l'égalité des frontières de chaque fichier avec la référence C++ épinglée.
+Voir [qualification-seqcdc.md](qualification-seqcdc.md). La présence du
+candidat ne prouve pas sa conformité sur des entrées arbitraires ni une
+supériorité de performance. AE/RAM/MAXP et VectorCDC restent à qualifier.
