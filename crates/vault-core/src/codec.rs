@@ -81,9 +81,10 @@ pub fn decompress_bounded(
     }
     // Le paramètre de fenêtre est effectivement appliqué par le décodeur
     // streaming ; ne pas supposer que le mode one-shot possède cette garantie.
-    let mut decoder = zstd::stream::read::Decoder::with_buffer(frame)
+    let mut decoder = zstd::stream::read::Decoder::with_buffer(frame).map_err(decode_error)?;
+    decoder
+        .window_log_max(limits.max_window_log)
         .map_err(decode_error)?;
-    decoder.window_log_max(limits.max_window_log).map_err(decode_error)?;
     let mut out = Vec::new();
     out.try_reserve_exact(expected_len)
         .map_err(|_| invalid("allocation refusée"))?;
@@ -111,26 +112,47 @@ mod tests {
     }
 
     fn limits() -> DecodeLimits {
-        DecodeLimits { max_compressed: 4096, max_output: 4096, max_window_log: 12 }
+        DecodeLimits {
+            max_compressed: 4096,
+            max_output: 4096,
+            max_window_log: 12,
+        }
     }
 
     #[test]
     fn bounded_decode_accepts_writer_frame() {
         let data = b"contenu scientifique";
         let frame = compress(data, 3).unwrap();
-        assert_eq!(decompress_bounded(&frame, data.len(), 0, limits()).unwrap(), data);
+        assert_eq!(
+            decompress_bounded(&frame, data.len(), 0, limits()).unwrap(),
+            data
+        );
     }
 
     #[test]
     fn bounded_decode_refuses_limits_before_allocation() {
         let frame = compress(b"bonjour", 3).unwrap();
         assert!(decompress_bounded(&frame, usize::MAX, 0, limits()).is_err());
-        assert!(decompress_bounded(&frame, 7, 0, DecodeLimits {
-            max_compressed: 1, ..limits()
-        }).is_err());
-        assert!(decompress_bounded(&frame, 7, 0, DecodeLimits {
-            max_window_log: 63, ..limits()
-        }).is_err());
+        assert!(decompress_bounded(
+            &frame,
+            7,
+            0,
+            DecodeLimits {
+                max_compressed: 1,
+                ..limits()
+            }
+        )
+        .is_err());
+        assert!(decompress_bounded(
+            &frame,
+            7,
+            0,
+            DecodeLimits {
+                max_window_log: 63,
+                ..limits()
+            }
+        )
+        .is_err());
         assert!(decompress_bounded(&frame, 6, 0, limits()).is_err());
     }
 
@@ -153,9 +175,16 @@ mod tests {
         // Une frame mono-segment de 4 KiB exige une fenêtre de 4 KiB.
         let data = vec![7u8; 4096];
         let frame = compress(&data, 3).unwrap();
-        assert!(decompress_bounded(&frame, data.len(), 0, DecodeLimits {
-            max_window_log: 10, ..limits()
-        }).is_err());
+        assert!(decompress_bounded(
+            &frame,
+            data.len(),
+            0,
+            DecodeLimits {
+                max_window_log: 10,
+                ..limits()
+            }
+        )
+        .is_err());
     }
 
     #[test]
