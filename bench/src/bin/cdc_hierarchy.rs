@@ -114,7 +114,9 @@ fn index_base(base: &[u8], fine: ChunkParams) -> (BTreeSet<Key>, Index<'_>) {
         }
         for r in split(parent, fine) {
             let bytes = &parent[r];
-            index.entry(key(bytes)).or_insert(Child { bytes, parent: id });
+            index
+                .entry(key(bytes))
+                .or_insert(Child { bytes, parent: id });
         }
     }
     (coarse, index)
@@ -315,7 +317,10 @@ fn run(args: Args) -> Result<()> {
         "rows": rows
     });
     fs::write(&args.out, serde_json::to_string_pretty(&report)?)?;
-    println!("H-CDC-B: {} transitions; no production mutation", rows.len());
+    println!(
+        "H-CDC-B: {} transitions; no production mutation",
+        rows.len()
+    );
     Ok(())
 }
 
@@ -358,8 +363,10 @@ mod tests {
         changed[100_000] ^= 1;
         let result = compare(&base, &changed, fine_params(16)).unwrap();
         for p in result["policies"].as_array().unwrap() {
-            assert!(p["adaptive"]["score_eighths"].as_u64().unwrap()
-                <= p["baseline"]["score_eighths"].as_u64().unwrap());
+            assert!(
+                p["adaptive"]["score_eighths"].as_u64().unwrap()
+                    <= p["baseline"]["score_eighths"].as_u64().unwrap()
+            );
         }
     }
 }
