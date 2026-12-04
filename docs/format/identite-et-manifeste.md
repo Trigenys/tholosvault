@@ -66,6 +66,7 @@ pied     : BLAKE3(tous les octets précédents)
 | `0x0004` | Hachages de frame | optionnel | un par morceau : `BLAKE3-derive_key("tholosvault 2026-12-04 frame hash v1", frame stockée)` |
 | `0x0005` | Parents | optionnel | racines[32] des archives dont celle-ci est une version suivante (non vide) |
 | `0x0006` | Extents | optionnel | premier morceau u32 ‖ nombre u32 ‖ offset stocké u64 ‖ longueur stockée u32 ‖ codec u8 ‖ réservé[3]=0 (non vide) |
+| `0x0007` | Codec | optionnel | codec u8 ‖ niveau i8 ‖ réservé[2]=0 ‖ version de bibliothèque u32 ‖ dictionnaire[32] (zéros = aucun), recopiés de l'en-tête |
 | `0x00F0` | Signature | optionnel | enveloppe opaque réservée, ni produite ni vérifiée en v1 du manifeste |
 
 Règles :
@@ -80,8 +81,36 @@ Règles :
 - **Intégrité, pas authenticité** : le pied détecte une corruption, pas une substitution. Une racine
   lue dans un manifeste servi par le même hôte que l'archive ne prouve rien sans la section
   Signature, dont le schéma reste à décider (modèle de menace, TV-RD-030).
-- `Manifest::check_against(&Archive)` compare racine, compteurs, profil, identités et hachages de
-  frame (lecture des frames sans décompression).
+- `Manifest::check_against(&Archive)` compare racine, compteurs, profil, identités, codec et
+  hachages de frame (lecture des frames sans décompression).
+- **`FrameId` (TV-RD-013)** : le hachage de frame est l'identité physique d'un morceau. Même
+  `ChunkId` n'implique pas même `FrameId` (autre niveau, autre version de zstd). Deux empaquetages
+  identiques (mêmes entrées, mêmes options, même zstd) donnent les mêmes `FrameId`, le même sidecar
+  et les mêmes octets d'archive (`tests/frame_modes.rs`). Un `FrameId` se compare sans la section
+  Codec ; celle-ci sert à décoder une frame et à savoir si l'encodeur local peut la reproduire
+  (`CodecDescriptor::is_local_encoder`, condition nécessaire, seul le `FrameId` recalculé fait foi).
+
+## 3 bis. Modes exact, content, rebake (TV-RD-017)
+
+Module `repair_mode`. Trois promesses distinctes :
+
+| Mode | Promesse | Contrôle final |
+|---|---|---|
+| `exact` | mêmes octets | `ExactId` recalculé = attendu |
+| `content` | mêmes fichiers, frames possiblement recompressées | racine de contenu = attendue et vérification complète saine |
+| `rebake` | nouvelle archive canonique, mêmes fichiers | idem `content` ; nouvelle `ExactId` renvoyée |
+
+- `ExactId` : longueur ‖ `BLAKE3-derive_key("tholosvault 2026-12-04 exact identity v1", octets de
+  l'archive)`, calculée en flux. Distincte de la racine de contenu, qui ignore le codec.
+- **Refus avant travail** (`RepairMode::admissible`) : `content` et `rebake` sont refusés quand
+  l'appelant exige une identité exacte ; `exact` est refusé sans identité exacte de référence.
+- **Admission d'une frame de remplacement** (`admit_frame`) : en `exact`, seulement par `FrameId`
+  identique, ou par recompression locale du contenu en clair qui reproduit exactement le `FrameId`
+  attendu (encodeur identique). En `content`/`rebake`, aussi par `ChunkId` (frame décompressée en
+  mémoire bornée à la longueur claire, ou contenu en clair recompressé au niveau du descripteur).
+  Un contenu faux est refusé dans tous les modes.
+- **Contrôle du résultat** (`check_outcome`) : une archive à racine annoncée intacte mais au contenu
+  altéré ne passe jamais un contrôle `content` (vérification complète), ni un contrôle `exact`.
 
 ## 4. Vecteurs de test multi-plateformes
 

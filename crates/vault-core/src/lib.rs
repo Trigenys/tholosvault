@@ -25,6 +25,7 @@ pub mod parity;
 pub mod path;
 pub mod profile;
 pub mod reader;
+pub mod repair_mode;
 pub mod summary;
 pub mod writer;
 
@@ -43,5 +44,6 @@ pub use reader::{
     parse_archive_tables, read_trailer_tail, repair_file, scan_file, verify_chunk_frame, Archive,
     ArchiveTables, ChunkEntry, FileEntry, RepairReport, VerifyReport,
 };
+pub use repair_mode::{ExactId, RepairMode, Requirement};
 pub use summary::ArchiveSummary;
 pub use writer::{pack_dir, scan_dir, DirStats, PackOptions, PackSummary};

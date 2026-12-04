@@ -5,7 +5,7 @@
 //! Stream, Compress) ont besoin de référencer : racine, profil de découpage,
 //! identités des morceaux, hachages de frame, versions parentes, extents et une
 //! enveloppe de signature réservée. Une v2 éventuelle reprendrait les sections
-//! validées (porte TV-RD-030, ADR). Spécification : `docs/format/manifeste-sidecar.md`.
+//! validées (porte TV-RD-030, ADR). Spécification : `docs/format/identite-et-manifeste.md`.
 //!
 //! Disposition (little-endian) :
 //!
@@ -50,17 +50,83 @@ pub mod kind {
     pub const FRAME_HASHES: u16 = 0x0004;
     pub const PARENTS: u16 = 0x0005;
     pub const EXTENTS: u16 = 0x0006;
+    pub const CODEC: u16 = 0x0007;
     pub const SIGNATURE: u16 = 0x00F0;
 
-    pub(crate) const KNOWN: [u16; 7] = [
+    pub(crate) const KNOWN: [u16; 8] = [
         ARCHIVE,
         CHUNK_PROFILE,
         CHUNKS,
         FRAME_HASHES,
         PARENTS,
         EXTENTS,
+        CODEC,
         SIGNATURE,
     ];
+}
+
+/// Identité d'une frame stockée (TV-RD-013) : `frame_hash` des octets tels
+/// qu'en archive. Même `ChunkId` n'implique pas même `FrameId`.
+pub type FrameId = Hash;
+
+/// Descripteur du codec qui a produit les frames (TV-RD-013), recopié de
+/// l'en-tête de l'archive pour qu'un consommateur du seul sidecar sache
+/// décoder une frame et, encodeur identique, la reproduire octet pour octet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodecDescriptor {
+    pub codec_id: u8,
+    pub level: i8,
+    /// Version numérique de la bibliothèque (zstd : 10507 pour 1.5.7).
+    pub version: u32,
+    /// Dictionnaire (zéros = aucun).
+    pub dict_id: Hash,
+}
+
+impl CodecDescriptor {
+    pub const ENCODED_LEN: usize = 40;
+
+    pub fn from_header(header: &crate::format::Header) -> Self {
+        Self {
+            codec_id: header.codec_id,
+            level: header.codec_level,
+            version: header.codec_version,
+            dict_id: header.dict_id,
+        }
+    }
+
+    /// `codec ‖ niveau ‖ réservé (2) ‖ version ‖ dictionnaire`.
+    pub fn encode(&self) -> [u8; Self::ENCODED_LEN] {
+        let mut b = [0u8; Self::ENCODED_LEN];
+        b[0] = self.codec_id;
+        b[1] = self.level as u8;
+        b[4..8].copy_from_slice(&self.version.to_le_bytes());
+        b[8..40].copy_from_slice(&self.dict_id);
+        b
+    }
+
+    fn decode(p: &[u8]) -> Result<Self> {
+        if p.len() != Self::ENCODED_LEN {
+            return Err(bad_len(kind::CODEC, p.len() as u64, "40 octets attendus"));
+        }
+        if p[2..4] != [0, 0] {
+            return Err(ManifestError::Reserved(kind::CODEC));
+        }
+        Ok(Self {
+            codec_id: p[0],
+            level: p[1] as i8,
+            version: u32_at(p, 4),
+            dict_id: hash_at(p, 8),
+        })
+    }
+
+    /// L'encodeur lié à ce binaire est-il celui qui a produit les frames ?
+    /// Condition nécessaire (pas suffisante) pour reproduire une frame : seul
+    /// le `FrameId` recalculé fait foi.
+    pub fn is_local_encoder(&self) -> bool {
+        self.codec_id == crate::codec::CODEC_ZSTD
+            && self.version == crate::codec::zstd_version()
+            && self.dict_id == [0u8; 32]
+    }
 }
 
 const ARCHIVE_LEN: usize = 64;
@@ -129,6 +195,8 @@ pub struct Manifest {
     pub parents: Vec<Hash>,
     /// Triés, disjoints, dans les bornes de `chunks`.
     pub extents: Vec<ExtentRef>,
+    /// Codec des frames ; facultatif (un `FrameId` se compare sans lui).
+    pub codec: Option<CodecDescriptor>,
     /// Enveloppe réservée, opaque : ni produite ni vérifiée ici.
     pub signature: Option<Vec<u8>>,
     pub unknown: Vec<UnknownSection>,
@@ -213,6 +281,7 @@ impl Manifest {
             frame_hashes: Some(frames),
             parents: Vec::new(),
             extents: Vec::new(),
+            codec: Some(CodecDescriptor::from_header(header)),
             signature: None,
             unknown: Vec::new(),
         })
@@ -332,6 +401,9 @@ impl Manifest {
             }
             sections.push((kind::EXTENTS, 0, e));
         }
+        if let Some(c) = &self.codec {
+            sections.push((kind::CODEC, 0, c.encode().to_vec()));
+        }
         if let Some(s) = &self.signature {
             sections.push((kind::SIGNATURE, 0, s.clone()));
         }
@@ -389,6 +461,7 @@ impl Manifest {
         let mut frame_hashes = None;
         let mut parents = Vec::new();
         let mut extents = Vec::new();
+        let mut codec = None;
         let mut signature = None;
         let mut unknown = Vec::new();
 
@@ -479,6 +552,7 @@ impl Manifest {
                         });
                     }
                 }
+                kind::CODEC => codec = Some(CodecDescriptor::decode(payload)?),
                 kind::SIGNATURE => signature = Some(payload.to_vec()),
                 _ => unreachable!("type connu non traité"),
             }
@@ -496,6 +570,7 @@ impl Manifest {
             frame_hashes,
             parents,
             extents,
+            codec,
             signature,
             unknown,
         };
@@ -524,6 +599,11 @@ impl Manifest {
             .position(|(a, b)| a != b)
         {
             return mismatch(format!("morceau {i}"));
+        }
+        if let (Some(mine), Some(theirs)) = (&self.codec, &fresh.codec) {
+            if mine != theirs {
+                return mismatch("descripteur de codec".to_owned());
+            }
         }
         if let (Some(mine), Some(theirs)) = (&self.frame_hashes, &fresh.frame_hashes) {
             if let Some(i) = mine.iter().zip(theirs).position(|(a, b)| a != b) {
@@ -617,6 +697,12 @@ mod tests {
                     codec: 1,
                 },
             ],
+            codec: Some(CodecDescriptor {
+                codec_id: 1,
+                level: -3,
+                version: 10507,
+                dict_id: [0; 32],
+            }),
             signature: Some(b"reserve".to_vec()),
             unknown: vec![UnknownSection {
                 kind: 0x0100,
@@ -755,6 +841,34 @@ mod tests {
     fn frame_hash_is_domain_separated_from_chunk_id() {
         let data = b"frame stockee brute";
         assert_ne!(&frame_hash(data), ChunkId::of(data).as_bytes());
+    }
+
+    #[test]
+    fn codec_section_round_trips_and_rejects_reserved() {
+        let m = sample();
+        let c = m.codec.unwrap();
+        assert_eq!(CodecDescriptor::decode(&c.encode()).unwrap(), c);
+        let bytes = m.encode().unwrap();
+        // Section CODEC retrouvée par son en-tête (type, drapeaux, longueur).
+        let mut tag = [kind::CODEC.to_le_bytes(), 0u16.to_le_bytes()].concat();
+        tag.extend_from_slice(&(CodecDescriptor::ENCODED_LEN as u64).to_le_bytes());
+        let at = bytes
+            .windows(SECTION_HEADER_LEN)
+            .position(|w| w == tag.as_slice())
+            .expect("section CODEC");
+        let mut b = bytes.clone();
+        b[at + SECTION_HEADER_LEN + 2] = 1;
+        assert!(matches!(
+            Manifest::decode(&reseal(b)),
+            Err(ManifestError::Reserved(kind::CODEC))
+        ));
+        assert!(matches!(
+            CodecDescriptor::decode(&[0u8; 39]),
+            Err(ManifestError::BadLength {
+                kind: kind::CODEC,
+                ..
+            })
+        ));
     }
 
     #[test]
