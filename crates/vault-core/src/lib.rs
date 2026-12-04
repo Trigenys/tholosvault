@@ -10,6 +10,7 @@
 //! Hors périmètre : tier froid solide, dictionnaires, chiffrement. Chaque ajout
 //! passe par une version de format.
 
+pub mod admission;
 pub mod cache;
 pub mod chunk;
 pub mod codec;
@@ -24,6 +25,7 @@ pub mod reader;
 pub mod summary;
 pub mod writer;
 
+pub use admission::{AdmissionLimits, BoundedArchive, SnapshotArchive};
 pub use cache::{CacheStats, ChunkCache};
 pub use chunk::ChunkParams;
 pub use diff::{diff, ArchiveDiff, FileChange, FileDiff};
