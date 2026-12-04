@@ -44,3 +44,13 @@ Journal en ajout seulement. Chaque session ajoute une entrée datée en fin de f
 ## 2026-12-04 — Passation admission et streaming
 
 - Retour d'expérience release, acquis upstream, résultats descriptifs et pistes ouvertes dans `docs/recherche/interop-streaming-handoff.md`. Le consommateur conserve ZIP32 et le port agnostique ; la R&D Tholos se poursuit indépendamment. Pas de nouvelle ABI publique ni de validation terrain. Aucun chantier concurrent modifié.
+
+## 2026-12-04 — R&D TholosCDC : références scalaires et antériorités
+
+- #80, #85, #87 fusionnées. CI 47307753393 : sept jobs verts, 56/56 fichiers avec frontières SeqCDC conformes au C++ épinglé ; calibrations 16/128 Kio confirmées. Ne pas utiliser le port MIT divergent comme référence équivalente.
+- Qualification AE-Max/Min, RAM, MAXP ajoutée sur branche R&D ; mêmes corpus, calibration hors évaluation, plafond partagé mais minima distincts. Artefact cdc-extrema.json à examiner ; pas de résultats annoncés avant validation.
+- Reste : contrôle des frontières SIMD contre scalaire, qualification corpus réels et mesure équitable du débit. Pas de changement du format ni du moteur de production.
+
+## 2026-12-04 — R&D : résolution du conflit #88
+
+- CI 47333335403 verte : 14 vecteurs, 56 fichiers, sept algorithmes, accord char signé/non signé ; huit calibrations dans la tolérance. Réintégration additive de la qualification dans la CI actuelle, sans retirer les nouveaux bancs. Nouvelle CI requise avant fusion.
