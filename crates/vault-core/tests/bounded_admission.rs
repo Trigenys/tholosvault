@@ -4,7 +4,7 @@ mod common;
 use std::fs;
 use vault_core::codec::DecodeLimits;
 use vault_core::format::{Trailer, TRAILER_COPIES, TRAILER_LEN};
-use vault_core::{AdmissionLimits, BoundedArchive};
+use vault_core::{AdmissionLimits, BoundedArchive, SnapshotArchive};
 
 fn limits() -> AdmissionLimits {
     AdmissionLimits {
@@ -141,4 +141,62 @@ fn bounded_reader_validates_merkle_roots_before_read() {
         copy.copy_from_slice(&changed.encode());
     }
     assert!(BoundedArchive::open(&wrong_archive, limits()).is_err());
+}
+
+#[test]
+fn snapshot_reader_matches_slice_and_writer_without_reading_payload_at_open() {
+    use std::cell::Cell;
+    use std::io::{Cursor, Read, Seek, SeekFrom};
+    use std::rc::Rc;
+
+    struct Counted {
+        cursor: Cursor<Vec<u8>>,
+        read_bytes: Rc<Cell<usize>>,
+    }
+    impl Read for Counted {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            // Les lectures courtes doivent être acceptées par read_exact.
+            let cap = buf.len().min(4096);
+            let n = self.cursor.read(&mut buf[..cap])?;
+            self.read_bytes.set(self.read_bytes.get() + n);
+            Ok(n)
+        }
+    }
+    impl Seek for Counted {
+        fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+            self.cursor.seek(pos)
+        }
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let expected = common::fixture(&src);
+    let (path, _) = common::pack(&src, "a.vault");
+    let bytes = fs::read(&path).unwrap();
+    let tail = bytes.len() - TRAILER_LEN * TRAILER_COPIES;
+    let trailer = Trailer::decode(&bytes[tail..tail + TRAILER_LEN]).unwrap();
+    let counter = Rc::new(Cell::new(0));
+    let source = Counted {
+        cursor: Cursor::new(bytes.clone()),
+        read_bytes: Rc::clone(&counter),
+    };
+    let mut snapshot = SnapshotArchive::open(source, limits()).unwrap();
+    let expected_reads = 64 + (TRAILER_LEN * TRAILER_COPIES) as u64
+        + trailer.chunk_index_len + trailer.file_table_len + trailer.hash_table_len;
+    assert_eq!(counter.get() as u64, expected_reads);
+    assert!(counter.get() < bytes.len());
+    let slice = BoundedArchive::open(&bytes, limits()).unwrap();
+    assert_eq!(snapshot.files(), slice.files());
+    for (name, data) in expected {
+        let index = slice.files().iter().position(|f| f.path == name).unwrap();
+        let mut out = Vec::new();
+        snapshot.write_file_to(index, &mut out).unwrap();
+        assert_eq!(out, data);
+    }
+    let file = fs::File::open(path).unwrap();
+    assert!(SnapshotArchive::open(file, limits()).is_ok());
+    assert!(SnapshotArchive::open(Cursor::new(bytes), AdmissionLimits {
+        archive_bytes: 1,
+        ..limits()
+    }).is_err());
 }

@@ -25,7 +25,7 @@ pub mod reader;
 pub mod summary;
 pub mod writer;
 
-pub use admission::{AdmissionLimits, BoundedArchive};
+pub use admission::{AdmissionLimits, BoundedArchive, SnapshotArchive};
 pub use cache::{CacheStats, ChunkCache};
 pub use chunk::ChunkParams;
 pub use diff::{diff, ArchiveDiff, FileChange, FileDiff};

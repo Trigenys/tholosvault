@@ -221,9 +221,7 @@ mod tests {
 
     #[test]
     fn incremental_root_matches_reference() {
-        let leaves: Vec<Hash> = (0..1025u32)
-            .map(|n| chunk_id(&n.to_le_bytes()))
-            .collect();
+        let leaves: Vec<Hash> = (0..1025u32).map(|n| chunk_id(&n.to_le_bytes())).collect();
         for n in (0..=257).chain([511, 512, 513, 1023, 1024, 1025]) {
             assert_eq!(
                 merkle_root_iter(leaves[..n].iter().copied()),
