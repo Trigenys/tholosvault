@@ -105,7 +105,10 @@ fn unchanged_regions(
         }
         "move.bin" => {
             let e = &edits.moved;
-            let end = e.from.checked_add(e.bytes).context("offset de déplacement")?;
+            let end = e
+                .from
+                .checked_add(e.bytes)
+                .context("offset de déplacement")?;
             if e.bytes == 0
                 || end > e.to_base
                 || e.to_base > n
@@ -390,7 +393,12 @@ fn run(args: Args) -> Result<()> {
             let regions = if variant == "base.bin" {
                 None
             } else {
-                Some(unchanged_regions(variant, &base_bytes, &bytes, &case.edits)?)
+                Some(unchanged_regions(
+                    variant,
+                    &base_bytes,
+                    &bytes,
+                    &case.edits,
+                )?)
             };
             let comparisons = compare(&bytes, p, args.repetitions)?;
             let mut observations = Vec::new();
@@ -401,9 +409,9 @@ fn run(args: Args) -> Result<()> {
                 }
                 let alg = [Algorithm::Fixed, Algorithm::FastCdc][i];
                 let mut observation = summarize(alg, &bytes, ranges, times, &bases[i], p);
-                observation["locality"] = regions.as_ref().map_or(Value::Null, |r| {
-                    locality(&base_ranges[i], ranges, r)
-                });
+                observation["locality"] = regions
+                    .as_ref()
+                    .map_or(Value::Null, |r| locality(&base_ranges[i], ranges, r));
                 observations.push(observation);
             }
             if variant == "base.bin" {
