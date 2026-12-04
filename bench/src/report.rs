@@ -279,10 +279,10 @@ pub struct Report {
     pub pass: bool,
 }
 
-pub fn load_config(path: &Path) -> Result<Config> {
-    let text = fs::read_to_string(path).with_context(|| path.display().to_string())?;
-    let cfg: Config = serde_json::from_str(&text).context("config.json invalide")?;
-    validate(cfg)
+pub fn load_config(path: &Path) -> Result<(Config, Vec<u8>)> {
+    let bytes = fs::read(path).with_context(|| path.display().to_string())?;
+    let cfg: Config = serde_json::from_slice(&bytes).context("config.json invalide")?;
+    Ok((validate(cfg)?, bytes))
 }
 
 /// Contrôle le contrat déclaré : schéma, thèses présentes, cohérence
@@ -542,6 +542,7 @@ mod tests {
             "/config.json"
         )))
         .unwrap()
+        .0
     }
 
     #[test]
