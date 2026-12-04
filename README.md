@@ -67,6 +67,10 @@ python crates/vault-core/tests/snapshot_bridge_lab.py
 
 Ces interfaces sont implémentées et testées, mais ne constituent pas une qualification de sécurité globale : l'appelant doit fournir un snapshot privé authentifié, garantir sa stabilité, vérifier les signatures et les identités externes, abandonner toute sortie partielle et contrôler sa publication. Le profil strict borne la section de parité sans la qualifier ni la réparer. Pas de garantie RSS/CPU globale, d'ABI publique stable, de sandbox ni d'intégration Virtual Learn en production. Fuzzing instrumenté, mesures comparatives et qualification terrain restent à effectuer. Le format v1 demeure non figé.
 
+### Retour d'expérience intégration et streaming
+
+Le banc consommateur release a comparé ZIP32, lecture Tholos par objet, batch et streaming sur sept corpus, sous Windows et Ubuntu. Le streaming réduit les lancements et les copies temporaires, sans décider du format de production. Voir [le retour d'expérience et les limites](docs/recherche/interop-streaming-handoff.md). L'intégration consommateur reste expérimentale et découplée du programme R&D Tholos.
+
 ## Démarrer
 
 Prérequis : Rust stable (voir `rust-toolchain.toml`). Version minimale (MSRV) : 1.80 pour `vault-core`,
