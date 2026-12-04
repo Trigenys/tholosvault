@@ -22,6 +22,9 @@ struct Args {
     out: PathBuf,
     #[arg(long, default_value_t = 5)]
     repetitions: usize,
+    /// Inclure les deux candidats à empreinte locale (rapport séparé).
+    #[arg(long)]
+    ranked: bool,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +85,64 @@ type Observation = (Vec<Range<usize>>, Vec<u64>);
 const SEQ_THRESHOLD: usize = 7;
 const SEQ_TRIGGER: usize = 100;
 const SEQ_JUMP: usize = 128;
+
+// Calibration exploratoire indépendante à 128 Kio ; voir le protocole R1.
+const LOCAL_THRESHOLD: u32 = 55_108;
+const RANKED_THRESHOLD: u32 = 50_535;
+
+fn score(window: &[u8]) -> u32 {
+    let a = u32::from_le_bytes(window[..4].try_into().unwrap());
+    let b = u32::from_le_bytes(window[4..8].try_into().unwrap());
+    let mut x = (a ^ b.rotate_left(13)).wrapping_add(0x9e37_79b9);
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x85eb_ca6b);
+    x ^= x >> 13;
+    x = x.wrapping_mul(0xc2b2_ae35);
+    x ^ (x >> 16)
+}
+
+fn ranked_cut(data: &[u8], min: usize, max: usize, threshold: u32, ranked: bool) -> usize {
+    if data.len() <= min {
+        return data.len();
+    }
+    let limit = data.len().min(max);
+    let mut best = min;
+    let mut best_score = u32::MAX;
+    for pos in min..=limit {
+        let rank = score(&data[pos - 8..pos]);
+        if rank <= threshold {
+            return pos;
+        }
+        // Dernière occurrence du rang minimal : règle R1 figée.
+        if rank <= best_score {
+            best_score = rank;
+            best = pos;
+        }
+    }
+    if ranked && data.len() > max {
+        best
+    } else {
+        limit
+    }
+}
+
+fn ranked_ranges(data: &[u8], p: ChunkParams, threshold: u32, ranked: bool) -> Vec<Range<usize>> {
+    assert!(p.min >= 8 && p.min <= p.max);
+    let mut ranges = Vec::new();
+    let mut start = 0;
+    while start < data.len() {
+        let len = ranked_cut(
+            &data[start..],
+            p.min as usize,
+            p.max as usize,
+            threshold,
+            ranked,
+        );
+        ranges.push(start..start + len);
+        start += len;
+    }
+    ranges
+}
 
 fn seq_cutpoint(
     data: &[u8],
@@ -273,6 +334,8 @@ enum Algorithm {
     Fixed,
     FastCdc,
     SeqScalar,
+    LocalThreshold,
+    RankedR1,
 }
 
 impl Algorithm {
@@ -281,6 +344,8 @@ impl Algorithm {
             Self::Fixed => "fixed",
             Self::FastCdc => "fastcdc-v2020-production",
             Self::SeqScalar => "seqcdc-scalar-rust-candidate",
+            Self::LocalThreshold => "local-score-threshold-control",
+            Self::RankedR1 => "tholoscdc-ranked-r1",
         }
     }
 
@@ -292,6 +357,8 @@ impl Algorithm {
                 .collect(),
             Self::FastCdc => split(bytes, p),
             Self::SeqScalar => seq_ranges(bytes, p),
+            Self::LocalThreshold => ranked_ranges(bytes, p, LOCAL_THRESHOLD, false),
+            Self::RankedR1 => ranked_ranges(bytes, p, RANKED_THRESHOLD, true),
         }
     }
 }
@@ -391,13 +458,25 @@ fn summarize(
 
 const ALGORITHMS: [Algorithm; 3] = [Algorithm::Fixed, Algorithm::FastCdc, Algorithm::SeqScalar];
 
-fn compare(bytes: &[u8], p: ChunkParams, reps: usize) -> Result<[Observation; 3]> {
-    let algorithms = ALGORITHMS;
-    let expected = algorithms.map(|a| a.ranges(bytes, p));
+const RANKED_ALGORITHMS: [Algorithm; 5] = [
+    Algorithm::Fixed,
+    Algorithm::FastCdc,
+    Algorithm::SeqScalar,
+    Algorithm::LocalThreshold,
+    Algorithm::RankedR1,
+];
+
+fn compare(
+    bytes: &[u8],
+    p: ChunkParams,
+    reps: usize,
+    algorithms: &[Algorithm],
+) -> Result<Vec<Observation>> {
+    let expected: Vec<_> = algorithms.iter().map(|a| a.ranges(bytes, p)).collect();
     for ranges in &expected {
         validate_ranges(ranges, bytes.len(), p)?;
     }
-    let mut times = [Vec::new(), Vec::new(), Vec::new()];
+    let mut times = vec![Vec::new(); algorithms.len()];
     for round in 0..reps {
         for j in 0..algorithms.len() {
             let i = (j + round) % algorithms.len();
@@ -409,9 +488,7 @@ fn compare(bytes: &[u8], p: ChunkParams, reps: usize) -> Result<[Observation; 3]
             }
         }
     }
-    let [a, b, c] = expected;
-    let [ta, tb, tc] = times;
-    Ok([(a, ta), (b, tb), (c, tc)])
+    Ok(expected.into_iter().zip(times).collect())
 }
 
 fn run(args: Args) -> Result<()> {
@@ -427,6 +504,11 @@ fn run(args: Args) -> Result<()> {
     let p = ChunkParams::default();
     p.validate()?;
     let provenance = provenance()?;
+    let algorithms = if args.ranked {
+        &RANKED_ALGORITHMS[..]
+    } else {
+        &ALGORITHMS[..]
+    };
     let mut seen = BTreeSet::new();
     let mut results = Vec::new();
     for case in &manifest.cases {
@@ -444,9 +526,9 @@ fn run(args: Args) -> Result<()> {
         if !fs::symlink_metadata(&dir)?.is_dir() {
             bail!("répertoire CDC invalide");
         }
-        let mut bases = [Index::new(), Index::new(), Index::new()];
+        let mut bases = vec![Index::new(); algorithms.len()];
         let mut base_bytes = Vec::new();
-        let mut base_ranges = [Vec::new(), Vec::new(), Vec::new()];
+        let mut base_ranges = vec![Vec::new(); algorithms.len()];
         for variant in VARIANTS {
             let mut entries = case.files.iter().filter(|e| e.path == variant);
             let entry = entries.next().context("variante manquante")?;
@@ -464,14 +546,14 @@ fn run(args: Args) -> Result<()> {
                     &case.edits,
                 )?)
             };
-            let comparisons = compare(&bytes, p, args.repetitions)?;
+            let comparisons = compare(&bytes, p, args.repetitions, algorithms)?;
             let mut observations = Vec::new();
             for (i, (ranges, times)) in comparisons.iter().enumerate() {
                 if variant == "base.bin" {
                     bases[i] = keys(&bytes, ranges).into_iter().collect();
                     base_ranges[i] = ranges.clone();
                 }
-                let alg = ALGORITHMS[i];
+                let alg = algorithms[i];
                 let mut observation = summarize(alg, &bytes, ranges, times, &bases[i], p);
                 observation["locality"] = regions
                     .as_ref()
@@ -503,6 +585,11 @@ fn run(args: Args) -> Result<()> {
             "mode": "inc",
             "reference_commit": "8e2697cbf6332ac5da6dc615bfab82a720e820e4"
         },
+        "ranked_parameters": args.ranked.then(|| json!({
+            "window": 8, "threshold_control": LOCAL_THRESHOLD,
+            "threshold_r1": RANKED_THRESHOLD, "fallback": "last-minimum-rank",
+            "eof": "first-anchor-or-eof", "calibrated_target": 131072
+        })),
         "repetitions": args.repetitions,
         "cache_policy": "in-memory, OS cache uncontrolled",
         "provenance": provenance,
@@ -525,12 +612,41 @@ mod tests {
         let p = ChunkParams::default();
         for len in [0, 1, p.min as usize, p.max as usize + 1] {
             let bytes = vec![0; len];
-            let results = compare(&bytes, p, 2).unwrap();
+            let results = compare(&bytes, p, 2, &RANKED_ALGORITHMS).unwrap();
             assert!(results.iter().all(|(_, ns)| ns.len() == 2));
             for (ranges, _) in results {
                 validate_ranges(&ranges, len, p).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn ranked_golden_vectors() {
+        // Vecteurs indépendants générés par l'oracle NumPy.
+        assert_eq!(score(&[0; 8]), 2_462_723_854);
+        let data: Vec<u8> = (0..1024).map(|i| (i % 256) as u8).collect();
+        assert_eq!(score(&data[..8]), 747_723_274);
+        let p = ChunkParams {
+            min: 64,
+            avg: 128,
+            max: 256,
+        };
+        let ends: Vec<_> = ranked_ranges(&data, p, 0, true)
+            .iter()
+            .map(|r| r.end)
+            .collect();
+        assert_eq!(ends, [146, 402, 658, 914, 1024]);
+        let ends: Vec<_> = ranked_ranges(&data, p, 0x0100_0000, true)
+            .iter()
+            .map(|r| r.end)
+            .collect();
+        assert_eq!(ends, [146, 247, 402, 503, 658, 759, 914, 1015, 1024]);
+        let zeros = vec![0; 1024];
+        let ends: Vec<_> = ranked_ranges(&zeros, p, 0, true)
+            .iter()
+            .map(|r| r.end)
+            .collect();
+        assert_eq!(ends, [256, 512, 768, 1024]);
     }
 
     #[test]
