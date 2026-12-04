@@ -19,6 +19,7 @@ use vault_core::{
     parse_archive_tables, read_trailer_tail, verify_chunk_frame, Archive, ArchiveTables,
 };
 
+use crate::coalesce::CoalesceParams;
 use crate::dest::Dest;
 use crate::error::{Error, Result};
 use crate::limiter::RateLimiter;
@@ -116,7 +117,7 @@ impl<T: Transport + 'static> Fetcher<T> {
             }),
             Prepared::Ranged(r) => {
                 let segs = self.segments(&r);
-                let missing: u64 = segs.iter().map(Segment::len).sum();
+                let missing = r.plan.unit_bytes(&segs);
                 Ok(PlanReport {
                     len: r.len,
                     archive_root: r.trailer.archive_root,
@@ -166,7 +167,11 @@ impl<T: Transport + 'static> Fetcher<T> {
 
     fn segments(&self, r: &Ranged) -> Vec<Segment> {
         let skip_parity = self.opts.skip_parity;
-        r.plan.segments(self.opts.segment_bytes, |i| {
+        let p = CoalesceParams {
+            max_gap: self.opts.request_gap_bytes,
+            max_len: self.opts.segment_bytes,
+        };
+        r.plan.segments_with(p, |i| {
             !r.bitmap.get(i) && !(skip_parity && r.plan.units[i].kind == UnitKind::Parity)
         })
     }
@@ -507,7 +512,7 @@ impl<T: Transport + 'static> Fetcher<T> {
             dest.write_at(*off, bytes)?;
         }
         let segments = self.segments(&r);
-        let missing: u64 = segments.iter().map(Segment::len).sum();
+        let missing = r.plan.unit_bytes(&segments);
         self.emit(Event::Planned {
             units: r.plan.units.len(),
             verified_units: r.bitmap.count(),
@@ -845,6 +850,13 @@ impl<T: Transport + 'static> Shared<T> {
             let mut data = &bytes[..];
             while !data.is_empty() && ui < seg.units.len() {
                 let unit = &self.plan.units[seg.units[ui]];
+                // Trou enjambé (unités déjà présentes) : octets reçus et ignorés.
+                if pos < unit.range.start {
+                    let skip = ((unit.range.start - pos) as usize).min(data.len());
+                    data = &data[skip..];
+                    pos += skip as u64;
+                    continue;
+                }
                 let need = (unit.range.end - pos) as usize;
                 let take = need.min(data.len());
                 buf.extend_from_slice(&data[..take]);

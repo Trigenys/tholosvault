@@ -239,6 +239,93 @@ async fn resume_after_cut_redownloads_zero_verified_bytes() {
     h.assert_dest_identical();
 }
 
+/// TV-RD-010 : reprise avec des unités manquantes dispersées. Sans trou comblé
+/// (défaut), chaque unité manquante isolée coûte une requête et aucun octet
+/// vérifié n'est relu (H9a). Avec un trou comblé, les deux unités manquantes
+/// voisines partent dans une seule requête ; l'unité vérifiée intercalée est
+/// relue mais ignorée, et la destination reste identique.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn resume_with_gap_merges_scattered_missing_units() {
+    let h = harness(5).await;
+    let mid = h.chunks[h.chunks.len() / 2].clone();
+    h.server.faults().cut = Some(Cut {
+        at: mid.start,
+        after: 1000,
+        remaining: 1,
+    });
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Event>();
+    let mut o = h.opts();
+    o.connections = 1;
+    o.max_segment_attempts = 1;
+    o.events = Some(tx);
+    h.run(o)
+        .await
+        .expect_err("la coupure doit interrompre la passe");
+    let mut verified: Vec<Range<u64>> = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let Event::UnitVerified { start, bytes, .. } = ev {
+            verified.push(start..start + bytes);
+        }
+    }
+    verified.sort_by_key(|r| r.start);
+    // Une seule connexion : les unités vérifiées forment un préfixe, leur rang
+    // est leur indice dans le plan.
+    assert_eq!(verified[0].start, 0);
+    assert!(verified.windows(2).all(|w| w[0].end == w[1].start));
+    let unit_of = |r: &Range<u64>| verified.iter().position(|v| v == r).unwrap();
+    let (a, b, c) = (
+        unit_of(&h.chunks[2]),
+        unit_of(&h.chunks[3]),
+        unit_of(&h.chunks[4]),
+    );
+    assert_eq!((b, c), (a + 1, a + 2));
+
+    // État partiel : morceaux 2 et 4 manquants, morceau 3 vérifié entre eux.
+    let part = vault_fetch::part_path(&h.dest);
+    let mut st = vault_fetch::state::PartState::load(&part).unwrap().unwrap();
+    let mut bm = vault_fetch::state::Bitmap::new(st.units as usize);
+    let old = st.bitmap().unwrap();
+    for i in 0..old.len() {
+        if old.get(i) && i != a && i != c {
+            bm.set(i);
+        }
+    }
+    st.verified = bm.to_hex();
+    st.save(&part).unwrap();
+    let saved_dest = fs::read(&h.dest).unwrap();
+    let saved_part = fs::read(&part).unwrap();
+
+    let resume = |gap: u64| {
+        fs::write(&h.dest, &saved_dest).unwrap();
+        fs::write(&part, &saved_part).unwrap();
+        h.server.clear_log();
+        let mut o = h.opts();
+        o.connections = 1;
+        o.request_gap_bytes = gap;
+        o
+    };
+
+    let s = h.run(resume(0)).await.unwrap();
+    assert_eq!(s.outcome, Outcome::Complete);
+    let gets_exact = h.content_gets();
+    let middle = h.chunks[3].clone();
+    assert_eq!(h.server.bytes_served_within(middle.clone()), 0, "H9a");
+    h.assert_dest_identical();
+
+    let s = h
+        .run(resume(vault_fetch::RECOMMENDED_REQUEST_GAP_BYTES))
+        .await
+        .unwrap();
+    assert_eq!(s.outcome, Outcome::Complete);
+    assert_eq!(h.content_gets(), gets_exact - 1, "une requête évitée");
+    assert_eq!(
+        h.server.bytes_served_within(middle.clone()),
+        middle.end - middle.start,
+        "unité vérifiée intercalée relue"
+    );
+    h.assert_dest_identical();
+}
+
 /// H9e : racine attendue différente → arrêt avant tout octet de contenu.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn root_mismatch_stops_before_any_content_byte() {

@@ -21,6 +21,7 @@ pub struct FetchArgs {
     pub connections: usize,
     pub limit: Option<String>,
     pub no_parity: bool,
+    pub request_gap: Option<String>,
     pub plan: bool,
     pub restart: bool,
     pub quiet: bool,
@@ -108,6 +109,10 @@ async fn drive<T: Transport + 'static>(
     opts.connections = a.connections.max(1);
     opts.limit_bytes_per_sec = limit;
     opts.skip_parity = a.no_parity;
+    if let Some(s) = &a.request_gap {
+        opts.request_gap_bytes =
+            parse_rate(s).with_context(|| format!("taille de trou invalide : {s}"))?;
+    }
     opts.restart = a.restart;
 
     if a.plan {

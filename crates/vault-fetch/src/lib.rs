@@ -10,6 +10,7 @@
 //! l'arrivée → bitmap persistée dans `<dest>.part` → reprise sans
 //! re-télécharger un octet déjà vérifié.
 
+pub mod coalesce;
 pub mod dest;
 pub mod error;
 mod fetcher;
@@ -25,11 +26,14 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 use vault_core::merkle::Hash;
 
+pub use coalesce::{coalesce, CoalesceParams};
 pub use error::{Error, Result};
 pub use fetcher::Fetcher;
 pub use file::{local_source, FileTransport};
 pub use limiter::parse_rate;
-pub use plan::{Plan, Segment, Unit, UnitKind, DEFAULT_SEGMENT_BYTES};
+pub use plan::{
+    Plan, Segment, Unit, UnitKind, DEFAULT_SEGMENT_BYTES, RECOMMENDED_REQUEST_GAP_BYTES,
+};
 pub use state::{part_path, PartState};
 pub use transport::{
     ByteStream, RangeResponse, RemoteInfo, RemoteVersion, Transport, TransportError,
@@ -55,6 +59,12 @@ pub struct FetchOptions {
     /// Ignorer destination et état existants.
     pub restart: bool,
     pub segment_bytes: u64,
+    /// Trou maximal (octets) entre deux unités manquantes comblé pour n'émettre
+    /// qu'une requête (reprise partielle). 0 par défaut : unités contiguës
+    /// seulement, aucun octet vérifié relu (H9a). Une valeur non nulle
+    /// (`RECOMMENDED_REQUEST_GAP_BYTES`) échange au plus ce nombre d'octets déjà
+    /// vérifiés par requête évitée ; ces octets sont ignorés, jamais réécrits.
+    pub request_gap_bytes: u64,
     pub max_chunk_rejects: u32,
     pub max_segment_attempts: u32,
     pub events: Option<UnboundedSender<Event>>,
@@ -71,6 +81,7 @@ impl FetchOptions {
             skip_parity: false,
             restart: false,
             segment_bytes: DEFAULT_SEGMENT_BYTES,
+            request_gap_bytes: 0,
             max_chunk_rejects: DEFAULT_MAX_CHUNK_REJECTS,
             max_segment_attempts: DEFAULT_MAX_SEGMENT_ATTEMPTS,
             events: None,
