@@ -451,7 +451,10 @@ pub fn materialize(root: &Path, id: &str, files: &Files) -> Result<(PathBuf, Str
     let d = digest(files);
     let marker = metadata_if_present(&digest_path)?;
     if marker.as_ref().is_some_and(|m| is_link(m) || !m.is_file()) {
-        bail!("marqueur de corpus non ordinaire : {}", digest_path.display());
+        bail!(
+            "marqueur de corpus non ordinaire : {}",
+            digest_path.display()
+        );
     }
     let same = fs::read_to_string(&digest_path)
         .map(|s| s.trim() == d)
