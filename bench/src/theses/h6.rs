@@ -55,7 +55,7 @@ pub fn gen_versions(seed: u64, bytes: u64) -> Versions {
         if i % 20 == 5 {
             continue; // supprimé
         }
-        if i % 10 == 0 {
+        if i.is_multiple_of(10) {
             let (copy, n) = corpus::edited_copy(&mut rng, data);
             edits += n;
             edited.insert(path.clone());

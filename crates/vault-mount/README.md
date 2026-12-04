@@ -110,6 +110,5 @@ Si le binaire n'est pas dans `PATH`/`/usr/sbin`, pointer `FUSERMOUNT_PATH` dessu
 
 ## MSRV
 
-`fuser` 0.18 et `winfsp` 0.13 (edition 2024) imposent Rust 1.85 ; ce crate, `vault-cli` et `bench`
-déclarent `rust-version = "1.85"`.
-Le reste du workspace garde sa valeur.
+`fuser` 0.18 et `winfsp` 0.13 (edition 2024) demandent Rust 1.85 ; le MSRV unique du workspace
+(1.87, imposé par le cœur) les couvre. Voir `docs/format/identite-et-manifeste.md` § 5.

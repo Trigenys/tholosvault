@@ -219,6 +219,23 @@ résolution, prévention vérifiable, leçon généralisée. À consulter avant 
 - **Leçon** : « ça compile et les tests passent » ne dit rien des versions retenues ; le verrou est un
   livrable à relire comme le code.
 
+### I-011 — Une MSRV déclarée sans job qui la compile devient fausse en silence (2026-12-04)
+- **Contexte** : TV-RD-001 (fondations R&D) rattache la décision MSRV au gel de l'identité. Le
+  workspace déclarait 1.80 pour le cœur et 1.85 pour les autres crates.
+- **Constat** : avec le `Cargo.lock` du dépôt, `vault-core` ne compile ni en 1.80 (`cpufeatures` 0.3,
+  dépendance de `blake3` 1.8.7, est en édition 2024) ni en 1.85 (`fastcdc` 5.0 appelle
+  `is_multiple_of`, stable en 1.87, sans déclarer de `rust-version`). Les deux déclarations étaient
+  fausses depuis des mises à jour de dépendances antérieures.
+- **Cause racine** : `rust-version` est une déclaration, pas un contrôle ; la CI ne compilait qu'en
+  `stable`. Une dépendance qui ne déclare pas sa propre MSRV échappe aussi au résolveur.
+  Classification : contrat non vérifié.
+- **Résolution** : MSRV unique 1.87 dans `[workspace.package]`, héritée par chaque crate (desktop :
+  1.92, Tauri) ; `cargo +1.87 test -p vault-core` vert en local.
+- **Prévention vérifiable** : job CI `msrv` (toolchain 1.87, `--locked`, contrôle que la déclaration
+  vaut 1.87), gardé par le gate `rust` donc déclenché par toute modification de `Cargo.lock`.
+- **Leçon** : toute valeur de contrat (MSRV, version de format, seuil) n'existe que si un job la
+  vérifie ; sinon elle dérive avec les dépendances.
+
 ## Réfutations consignées par le banc
 
 ### B-001 — H5 : coût de construction de la parité (2026-11-16)
