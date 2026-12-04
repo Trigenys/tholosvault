@@ -54,3 +54,7 @@ Journal en ajout seulement. Chaque session ajoute une entrée datée en fin de f
 ## 2026-12-04 — R&D : résolution du conflit #88
 
 - CI 47333335403 verte : 14 vecteurs, 56 fichiers, sept algorithmes, accord char signé/non signé ; huit calibrations dans la tolérance. Réintégration additive de la qualification dans la CI actuelle, sans retirer les nouveaux bancs. Nouvelle CI requise avant fusion.
+
+## 2026-12-04 — R&D : candidat TholosCDC-R
+
+- #88 fusionnée, références scalaires à extrema qualifiées. Recentrage sur un algorithme CDC complet : empreinte locale et repli par rang minimal, R1 figé après calibration ; R2 hors tolérance conservé comme résultat négatif. Pilote NumPy versionné, comparaison native distincte contre FastCDC/SeqCDC en CI, aucune promotion avant preuve de gain. Travaux index/checkpoints séparés (#103).
