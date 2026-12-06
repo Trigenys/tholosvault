@@ -894,8 +894,12 @@ mod tests {
                             }
                             for threshold in [0, RANKED_THRESHOLD, 0x0100_0000, u32::MAX] {
                                 // SAFETY: AVX2 détecté et tailles valides.
-                                let got = unsafe { ranked_cut_avx2::<false>(&data, min, max, threshold) };
-                                assert_eq!(got, ranked_cut::<false>(&data, min, max, threshold, true));
+                                let got =
+                                    unsafe { ranked_cut_avx2::<false>(&data, min, max, threshold) };
+                                assert_eq!(
+                                    got,
+                                    ranked_cut::<false>(&data, min, max, threshold, true)
+                                );
                             }
                         }
                     }
@@ -929,14 +933,14 @@ mod tests {
         motif[123] = 0;
         let adversarial: Vec<u8> = motif.iter().copied().cycle().take(limit + 1).collect();
         // La limite d'essais peut manquer une période réelle.
-        assert_eq!(
-            periodic_fallback(&adversarial, p.min as usize, limit),
-            None
-        );
+        assert_eq!(periodic_fallback(&adversarial, p.min as usize, limit), None);
         motif[..8].copy_from_slice(&[2, 3, 4, 5, 6, 7, 8, 9]);
         let repeated: Vec<u8> = motif.iter().copied().cycle().take(limit + 1).collect();
         let cut = limit - 4096 + 123;
-        assert_eq!(periodic_fallback(&repeated, p.min as usize, limit), Some(cut));
+        assert_eq!(
+            periodic_fallback(&repeated, p.min as usize, limit),
+            Some(cut)
+        );
         let mut nonperiodic = vec![0; limit + 1];
         nonperiodic[limit - 8192] = 123;
         assert_eq!(periodic_fallback(&nonperiodic, p.min as usize, limit), None);
