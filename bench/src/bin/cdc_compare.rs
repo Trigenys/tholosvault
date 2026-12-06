@@ -21,6 +21,10 @@ mod pipeline;
 #[path = "cdc_compare/dedup_pipeline.rs"]
 mod dedup_pipeline;
 
+#[cfg(feature = "experimental-archive")]
+#[path = "cdc_compare/archive_probe.rs"]
+mod archive_probe;
+
 #[derive(Parser)]
 struct Args {
     #[arg(long)]
@@ -38,6 +42,12 @@ struct Args {
     /// Banc de déduplication et d'écriture ordonnée.
     #[arg(long, conflicts_with_all = ["ranked", "pipeline"])]
     dedup_pipeline: bool,
+    #[cfg(feature = "experimental-archive")]
+    #[arg(long, conflicts_with_all = ["ranked", "pipeline", "dedup_pipeline"])]
+    archive_probe: bool,
+    #[cfg(feature = "experimental-archive")]
+    #[arg(long, requires = "archive_probe")]
+    real_source: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -1209,6 +1219,10 @@ fn run(args: Args) -> Result<()> {
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    #[cfg(feature = "experimental-archive")]
+    if args.archive_probe {
+        return archive_probe::run(&args.manifest, &args.out, args.real_source.as_deref());
+    }
     if args.dedup_pipeline {
         dedup_pipeline::run(&args.manifest, &args.out)
     } else if args.pipeline {
