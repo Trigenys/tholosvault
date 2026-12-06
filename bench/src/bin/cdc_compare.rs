@@ -15,6 +15,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use vault_core::chunk::{split, ChunkParams};
 
+#[path = "cdc_compare/pipeline.rs"]
+mod pipeline;
+
 #[derive(Parser)]
 struct Args {
     #[arg(long)]
@@ -26,6 +29,9 @@ struct Args {
     /// Inclure les candidats à empreinte locale (rapport séparé).
     #[arg(long)]
     ranked: bool,
+    /// Banc isolé de lecture, hachage et compression.
+    #[arg(long, conflicts_with = "ranked")]
+    pipeline: bool,
 }
 
 #[derive(Deserialize)]
@@ -1196,7 +1202,12 @@ fn run(args: Args) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    run(Args::parse())
+    let args = Args::parse();
+    if args.pipeline {
+        pipeline::run(&args.manifest, &args.out)
+    } else {
+        run(args)
+    }
 }
 
 #[cfg(test)]
