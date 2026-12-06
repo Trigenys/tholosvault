@@ -286,12 +286,7 @@ unsafe fn score_lanes(bytes: &[u8]) -> std::arch::x86_64::__m256i {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-unsafe fn rescue_avx2(
-    data: &[u8],
-    min: usize,
-    limit: usize,
-    threshold: u32,
-) -> Option<usize> {
+unsafe fn rescue_avx2(data: &[u8], min: usize, limit: usize, threshold: u32) -> Option<usize> {
     use std::arch::x86_64::*;
     assert!(min >= 16 && min <= limit && limit <= data.len());
     let mut pos = min;

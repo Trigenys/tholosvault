@@ -43,9 +43,10 @@ Détection de période 4096 : 10000 appels, sept répétitions,
 19785 / 2140,46 microsecondes (9,24x). Cette dernière mesure
 exclut la rotation minimale, inchangée ; elle ne représente pas
 le coût complet du repli. Aucun débit global R4 Rust déduit de
-ces deux mesures. La source locale C++ du microbench n'est pas
-encore versionnée ; les tests Rust reproduisent les invariants
-sur leurs propres fixtures déterministes.
+ces deux mesures. Source du microbench : bench/tools/r4_fallback_avx2_probe.cpp.
+Compiler avec g++ -O3 -std=c++17 ; exécuter sur x86_64 AVX2.
+Les tests Rust reproduisent les invariants sur leurs propres
+fixtures déterministes.
 
 ## Qualification
 
