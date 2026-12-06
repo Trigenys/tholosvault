@@ -184,11 +184,7 @@ fn fallback<const MODE: u8>(data: &[u8], min: usize, limit: usize, best: usize) 
             return cut;
         }
     }
-    if MODE >= 4
-        && min >= 16
-        && limit >= 8192
-        && low_diversity(&data[limit - 8192..limit])
-    {
+    if MODE >= 4 && min >= 16 && limit >= 8192 && low_diversity(&data[limit - 8192..limit]) {
         for pos in min..=limit {
             if extended_score(&data[pos - 16..pos]) <= RESCUE_THRESHOLD {
                 return pos;
@@ -943,10 +939,7 @@ mod tests {
                                 // SAFETY: AVX2 détecté et tailles valides.
                                 let got =
                                     unsafe { ranked_cut_avx2::<1>(&data, min, max, threshold) };
-                                assert_eq!(
-                                    got,
-                                    ranked_cut::<1>(&data, min, max, threshold, true)
-                                );
+                                assert_eq!(got, ranked_cut::<1>(&data, min, max, threshold, true));
                             }
                         }
                     }
