@@ -48,6 +48,9 @@ struct Args {
     #[cfg(feature = "experimental-archive")]
     #[arg(long, requires = "archive_probe")]
     real_source: Option<PathBuf>,
+    #[cfg(feature = "experimental-archive")]
+    #[arg(long, requires = "archive_probe", conflicts_with = "real_source")]
+    matched_size: bool,
 }
 
 #[derive(Deserialize)]
@@ -1221,6 +1224,9 @@ fn main() -> Result<()> {
     let args = Args::parse();
     #[cfg(feature = "experimental-archive")]
     if args.archive_probe {
+        if args.matched_size {
+            return archive_probe::matched(&args.manifest, &args.out);
+        }
         return archive_probe::run(&args.manifest, &args.out, args.real_source.as_deref());
     }
     if args.dedup_pipeline {
