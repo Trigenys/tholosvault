@@ -158,8 +158,8 @@ unsafe fn ranked_cut_avx2(data: &[u8], min: usize, max: usize, threshold: u32) -
     let mut best = min;
     let mut best_score = u32::MAX;
     let mask_a = _mm256_setr_epi8(
-        0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6, 4, 5, 6, 7, 5, 6, 7, 8, 6, 7, 8, 9,
-        7, 8, 9, 10,
+        0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6, 4, 5, 6, 7, 5, 6, 7, 8, 6, 7, 8, 9, 7, 8,
+        9, 10,
     );
     let mask_b = _mm256_add_epi8(mask_a, _mm256_set1_epi8(4));
     let th = _mm256_set1_epi32(threshold as i32);
