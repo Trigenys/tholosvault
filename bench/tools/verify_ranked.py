@@ -9,7 +9,7 @@ ALGS = {"fixed", "fastcdc-v2020-production", "seqcdc-scalar-rust-candidate",
         "local-score-threshold-control", "tholoscdc-ranked-r1",
         "tholoscdc-ranked-r1-accelerated", "tholoscdc-ranked-r3",
         "tholoscdc-ranked-r3-accelerated", "tholoscdc-ranked-r4",
-        "tholoscdc-ranked-r4-accelerated"}
+        "tholoscdc-ranked-r4-accelerated", "tholoscdc-ranked-r4-optimized"}
 
 
 def verify(doc):
@@ -36,6 +36,9 @@ def verify(doc):
             for field in ("end_offsets", "logical_reused_bytes", "unique_reused_bytes",
                           "unique_total_bytes", "locality"):
                 assert scalar[field] == accelerated[field], (candidate, field)
+        for field in ("end_offsets", "logical_reused_bytes", "unique_reused_bytes",
+                      "unique_total_bytes", "locality"):
+            assert by_algorithm["tholoscdc-ranked-r4"][field] == by_algorithm["tholoscdc-ranked-r4-optimized"][field], field
         for o in obs:
             ends = o["end_offsets"]
             lens = [b-a for a,b in zip([0]+ends,ends)]
