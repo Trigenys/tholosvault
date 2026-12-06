@@ -169,6 +169,11 @@ jobs:
           cargo test -p vault-bench --bin cdc_compare --features experimental-archive --locked archive_probe::tests
           cargo run -p vault-bench --bin cdc_compare --features experimental-archive --release --locked --quiet -- --archive-probe --real-source crates/vault-core/src --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json --out bench/results/live-ci/cdc-archive-probe.json
           python bench/tools/verify_archive_probe.py bench/results/live-ci/cdc-archive-probe.json
+      - name: TholosCDC — comparaison à granularité empirique contrôlée
+        run: |
+          cargo run -p vault-bench --bin tholos-bench --release --locked --quiet -- --cdc-corpus --profile matched --corpus-root bench/results/live-ci/cdc-corpus
+          cargo run -p vault-bench --bin cdc_compare --features experimental-archive --release --locked --quiet -- --archive-probe --matched-size --manifest bench/results/live-ci/cdc-corpus/cdc-v1/matched/manifest.json --out bench/results/live-ci/cdc-matched.json
+          python bench/tools/verify_matched.py bench/results/live-ci/cdc-matched.json
       - name: H-CDC-B — granularité logique adaptative
         run: cargo run -p vault-bench --bin cdc_hierarchy --release --locked --quiet -- --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json --out bench/results/live-ci/cdc-hierarchy.json
       - name: Recettes de production et index adaptatif
@@ -224,6 +229,8 @@ jobs:
             bench/results/live-ci/cdc-pipeline.json
             bench/results/live-ci/cdc-dedup-pipeline.json
             bench/results/live-ci/cdc-archive-probe.json
+            bench/results/live-ci/cdc-matched.json
+            bench/results/live-ci/cdc-corpus/cdc-v1/matched/manifest.json
             bench/results/live-ci/cdc-hierarchy.json
             bench/results/live-ci/recipes-cdc.json
             bench/results/live-ci/recipes-core.json

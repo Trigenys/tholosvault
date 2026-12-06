@@ -119,6 +119,7 @@ pub fn generate(root: &Path, profile: &str) -> Result<()> {
     let (len, seeds) = match profile {
         "ci" => (1 << 20, &SEEDS[..2]),
         "full" => (8 << 20, &SEEDS[..]),
+        "matched" => (2 << 20, &[61301u64, 61302, 61311, 61312][..]),
         _ => bail!("profil CDC inconnu : {profile}"),
     };
     let root = root.join("cdc-v1").join(profile);

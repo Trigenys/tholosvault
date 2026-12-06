@@ -1,12 +1,12 @@
 //! Comparaison de deux segmentations dans le même writer d'archive.
-use super::{ranked_stream, read_entry, Manifest};
+use super::{ranked_accelerated, ranked_stream, read_entry, Manifest};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::fs;
 use std::io;
 use std::path::Path;
 use std::time::Instant;
-use vault_core::{pack_dir, Archive, PackOptions, PackSummary, ParityOptions};
+use vault_core::{pack_dir, Archive, ChunkParams, PackOptions, PackSummary, ParityOptions};
 
 fn build(src: &Path, dst: &Path, opts: &PackOptions, ranked: bool) -> Result<PackSummary> {
     if !ranked {
@@ -87,6 +87,23 @@ fn inspect(dst: &Path, expected: &[(String, String, u64)], summary: &PackSummary
 }
 
 fn measure(src: &Path, out: &Path, kind: &str) -> Result<Value> {
+    measure_profiles(
+        src,
+        out,
+        kind,
+        &[
+            ("fastcdc-production", ChunkParams::default(), false),
+            ("r4-optimized", ChunkParams::default(), true),
+        ],
+    )
+}
+
+fn measure_profiles(
+    src: &Path,
+    out: &Path,
+    kind: &str,
+    profiles: &[(&str, ChunkParams, bool)],
+) -> Result<Value> {
     let mut expected = Vec::new();
     inventory(src, src, &mut expected)?;
     expected.sort();
@@ -102,22 +119,23 @@ fn measure(src: &Path, out: &Path, kind: &str) -> Result<Value> {
     }
     let mut rows = Vec::new();
     for parity in [0, 5] {
-        let opts = PackOptions {
-            level: 3,
-            parity: ParityOptions {
-                percent: parity,
-                ..ParityOptions::default()
-            },
-            ..PackOptions::default()
-        };
-        let mut outcomes: [Option<Value>; 2] = [None, None];
-        let mut times = [Vec::new(), Vec::new()];
+        let mut outcomes = vec![None; profiles.len()];
+        let mut times = vec![Vec::new(); profiles.len()];
         for round in 0..3 {
-            for j in 0..2 {
-                let k = (j + round) % 2;
+            for j in 0..profiles.len() {
+                let k = (j + round) % profiles.len();
+                let (_, chunk, ranked) = profiles[k];
+                let opts = PackOptions {
+                    level: 3,
+                    parity: ParityOptions {
+                        percent: parity,
+                        ..ParityOptions::default()
+                    },
+                    chunk,
+                };
                 let dst = out.join(format!("{kind}-{parity}-{k}.tholos"));
                 let start = Instant::now();
-                let summary = build(src, &dst, &opts, k == 1)?;
+                let summary = build(src, &dst, &opts, ranked)?;
                 times[k].push(start.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64);
                 let result = inspect(&dst, &expected, &summary)?;
                 if let Some(previous) = &outcomes[k] {
@@ -130,9 +148,10 @@ fn measure(src: &Path, out: &Path, kind: &str) -> Result<Value> {
                 fs::remove_file(dst)?;
             }
         }
-        for (k, method) in ["fastcdc-production", "r4-optimized"].iter().enumerate() {
+        for (k, (method, chunk, _)) in profiles.iter().enumerate() {
             rows.push(json!({
                 "method": method,
+                "chunk_avg_parameter": chunk.avg,
                 "parity_percent": parity,
                 "outcome": outcomes[k],
                 "elapsed_ns_raw": times[k],
@@ -202,6 +221,147 @@ pub(super) fn run(manifest_path: &Path, out: &Path, real_source: Option<&Path>) 
     Ok(())
 }
 
+const TRAIN: [u64; 2] = [61301, 61302];
+const HOLDOUT: [u64; 2] = [61311, 61312];
+
+fn choose_profile(samples: &[(u32, u64)], target: u64) -> Result<u32> {
+    // Moyenne FastCDC / moyenne R4 = nombre R4 / nombre FastCDC.
+    // Les deux algorithmes traitent exactement le même nombre d'octets.
+    samples
+        .iter()
+        .filter(|(_, count)| *count != 0)
+        .min_by(|(a, ac), (b, bc)| {
+            let ea = (target as f64 / *ac as f64 - 1.0).abs();
+            let eb = (target as f64 / *bc as f64 - 1.0).abs();
+            ea.total_cmp(&eb).then_with(|| a.cmp(b))
+        })
+        .map(|(avg, _)| *avg)
+        .context("calibration vide")
+}
+
+pub(super) fn matched(manifest_path: &Path, out: &Path) -> Result<()> {
+    let raw = fs::read(manifest_path)?;
+    let manifest: Manifest = serde_json::from_slice(&raw)?;
+    if manifest.schema != "tholos-cdc-corpus/1"
+        || manifest.profile != "matched"
+        || manifest.cases.len() != 28
+    {
+        bail!("corpus matched attendu");
+    }
+    let root = manifest_path.parent().context("répertoire du manifeste")?;
+    let tmp = tempfile::tempdir()?;
+    let output = tmp.path().join("archives");
+    fs::create_dir(&output)?;
+    let mut results = Vec::new();
+    for kind in [
+        "zero",
+        "constant",
+        "period17",
+        "period4096",
+        "low4",
+        "random",
+        "mixed",
+    ] {
+        let p = ChunkParams::default();
+        let mut training = Vec::new();
+        let mut training_hashes = Vec::new();
+        let mut target = 0u64;
+        let mut train_bytes = 0u64;
+        for seed in TRAIN {
+            let case = manifest
+                .cases
+                .iter()
+                .find(|c| c.kind == kind && c.seed == seed)
+                .context("cas train absent")?;
+            if case.files.len() != 4 {
+                bail!("quatre fichiers train attendus");
+            }
+            for entry in &case.files {
+                let bytes = read_entry(&root.join(&case.directory), entry)?;
+                train_bytes += bytes.len() as u64;
+                target += ranked_accelerated::<5>(&bytes, p).len() as u64;
+                training_hashes.push(entry.blake3.clone());
+                training.push(bytes);
+            }
+        }
+        let mut candidates = Vec::new();
+        for avg in (64..=256).step_by(8) {
+            let params = ChunkParams {
+                avg: avg * 1024,
+                ..p
+            };
+            params.validate()?;
+            let count = training
+                .iter()
+                .map(|b| vault_core::chunk::split(b, params).len() as u64)
+                .sum();
+            candidates.push((params.avg, count));
+        }
+        let selected = choose_profile(&candidates, target)?;
+        drop(training);
+        let src = tmp.path().join(kind);
+        fs::create_dir(&src)?;
+        let mut holdout_hashes = Vec::new();
+        for seed in HOLDOUT {
+            let case = manifest
+                .cases
+                .iter()
+                .find(|c| c.kind == kind && c.seed == seed)
+                .context("cas holdout absent")?;
+            if case.files.len() != 4 {
+                bail!("quatre fichiers holdout attendus");
+            }
+            let dir = src.join(seed.to_string());
+            fs::create_dir(&dir)?;
+            for entry in &case.files {
+                let bytes = read_entry(&root.join(&case.directory), entry)?;
+                holdout_hashes.push(entry.blake3.clone());
+                fs::write(dir.join(&entry.path), bytes)?;
+            }
+        }
+        let profiles = [
+            ("fastcdc-production", p, false),
+            (
+                "fastcdc-calibrated",
+                ChunkParams { avg: selected, ..p },
+                false,
+            ),
+            ("r4-optimized", p, true),
+        ];
+        let result = measure_profiles(&src, &output, kind, &profiles)?;
+        results.push(json!({
+            "kind": kind,
+            "train_bytes": train_bytes,
+            "train_r4_refs": target,
+            "train_hashes": training_hashes,
+            "holdout_hashes": holdout_hashes,
+            "candidates": candidates.iter().map(|(avg, count)| json!({
+                "avg": avg, "refs": count
+            })).collect::<Vec<_>>(),
+            "selected_avg": selected,
+            "holdout": result,
+        }));
+    }
+    fs::write(
+        out,
+        serde_json::to_string_pretty(&json!({
+            "schema": "tholos-matched-granularity/1",
+            "manifest_blake3": blake3::hash(&raw).to_hex().to_string(),
+            "commit": std::env::var("GITHUB_SHA").ok(),
+            "os": std::env::consts::OS,
+            "backend": super::ranked_backend(),
+            "train_seeds": TRAIN,
+            "holdout_seeds": HOLDOUT,
+            "min": 65536,
+            "max": 262144,
+            "r4_avg": 131072,
+            "tolerance": 0.05,
+            "cases": results,
+        }))?,
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,6 +386,13 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(fs::read(&dst).unwrap(), before);
+    }
+
+    #[test]
+    fn calibration_is_deterministic() {
+        assert_eq!(choose_profile(&[(64, 20), (128, 10)], 10).unwrap(), 128);
+        assert_eq!(choose_profile(&[(128, 10), (64, 10)], 10).unwrap(), 64);
+        assert!(choose_profile(&[(64, 0)], 10).is_err());
     }
 
     #[test]
