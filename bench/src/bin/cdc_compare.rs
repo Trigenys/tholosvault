@@ -455,8 +455,10 @@ unsafe fn rescue_avx2(data: &[u8], min: usize, limit: usize, threshold: u32) -> 
         while pos <= limit && limit - pos >= 7 && data.len() - pos >= 8 {
             // SAFETY: la garde garantit pos+8 <= data.len().
             let right = unsafe { vector_score(data.as_ptr().add(pos - 8)) };
-            let rotated =
-                _mm256_or_si256(_mm256_slli_epi32::<7>(right), _mm256_srli_epi32::<25>(right));
+            let rotated = _mm256_or_si256(
+                _mm256_slli_epi32::<7>(right),
+                _mm256_srli_epi32::<25>(right),
+            );
             let x = vector_mix(_mm256_xor_si256(
                 _mm256_xor_si256(left, rotated),
                 _mm256_set1_epi32(0x243f_6a88),
