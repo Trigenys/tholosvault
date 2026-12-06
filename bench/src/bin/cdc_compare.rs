@@ -800,7 +800,10 @@ mod tests {
                 #[cfg(target_arch = "x86_64")]
                 if std::is_x86_feature_detected!("avx2") {
                     for min in [8, 16, 64, 128] {
-                        for max in [128, 256, 513] {
+                        for max in [127, 128, 255, 256, 511, 512, 513] {
+                            if min > max {
+                                continue;
+                            }
                             for threshold in [0, RANKED_THRESHOLD, 0x0100_0000, u32::MAX] {
                                 // SAFETY: AVX2 détecté et tailles valides.
                                 let got = unsafe { ranked_cut_avx2(&data, min, max, threshold) };
