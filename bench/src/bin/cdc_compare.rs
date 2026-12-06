@@ -22,7 +22,7 @@ struct Args {
     out: PathBuf,
     #[arg(long, default_value_t = 5)]
     repetitions: usize,
-    /// Inclure les deux candidats à empreinte locale (rapport séparé).
+    /// Inclure les candidats à empreinte locale (rapport séparé).
     #[arg(long)]
     ranked: bool,
 }
@@ -101,7 +101,66 @@ fn score(window: &[u8]) -> u32 {
     x ^ (x >> 16)
 }
 
-fn ranked_cut(data: &[u8], min: usize, max: usize, threshold: u32, ranked: bool) -> usize {
+// Rotation lexicographiquement minimale (algorithme de Booth, espace O(1)).
+fn least_rotation(motif: &[u8]) -> usize {
+    let n = motif.len();
+    let (mut i, mut j, mut k) = (0, 1, 0);
+    while i < n && j < n && k < n {
+        match motif[(i + k) % n].cmp(&motif[(j + k) % n]) {
+            std::cmp::Ordering::Equal => k += 1,
+            std::cmp::Ordering::Greater => {
+                i += k + 1;
+                if i == j {
+                    i += 1;
+                }
+                k = 0;
+            }
+            std::cmp::Ordering::Less => {
+                j += k + 1;
+                if i == j {
+                    j += 1;
+                }
+                k = 0;
+            }
+        }
+    }
+    i.min(j)
+}
+
+// R3 : échantillon terminal exact, recherche bornée des périodes candidates.
+// Ce test ne certifie pas la périodicité de tout le chunk.
+fn periodic_fallback(data: &[u8], min: usize, limit: usize) -> Option<usize> {
+    const SAMPLE: usize = 8192;
+    const MAX_PERIOD: usize = 4096;
+    const MAX_CANDIDATES: usize = 8;
+    let start = limit.checked_sub(SAMPLE)?;
+    let sample = data.get(start..limit)?;
+    let prefix = &sample[..8];
+    let mut candidates = 0;
+    for (p, window) in sample.windows(8).enumerate().skip(1).take(MAX_PERIOD) {
+        if window != prefix {
+            continue;
+        }
+        candidates += 1;
+        if sample[p..] == sample[..SAMPLE - p] {
+            let shift = least_rotation(&sample[..p]);
+            let cut = limit - (SAMPLE - shift) % p;
+            return (cut >= min).then_some(cut);
+        }
+        if candidates == MAX_CANDIDATES {
+            break;
+        }
+    }
+    None
+}
+
+fn ranked_cut<const PERIODIC: bool>(
+    data: &[u8],
+    min: usize,
+    max: usize,
+    threshold: u32,
+    ranked: bool,
+) -> usize {
     if data.len() <= min {
         return data.len();
     }
@@ -120,18 +179,26 @@ fn ranked_cut(data: &[u8], min: usize, max: usize, threshold: u32, ranked: bool)
         }
     }
     if ranked && data.len() > max {
+        if PERIODIC {
+            return periodic_fallback(data, min, limit).unwrap_or(best);
+        }
         best
     } else {
         limit
     }
 }
 
-fn ranked_ranges(data: &[u8], p: ChunkParams, threshold: u32, ranked: bool) -> Vec<Range<usize>> {
+fn ranked_ranges<const PERIODIC: bool>(
+    data: &[u8],
+    p: ChunkParams,
+    threshold: u32,
+    ranked: bool,
+) -> Vec<Range<usize>> {
     assert!(p.min >= 8 && p.min <= p.max);
     let mut ranges = Vec::new();
     let mut start = 0;
     while start < data.len() {
-        let len = ranked_cut(
+        let len = ranked_cut::<PERIODIC>(
             &data[start..],
             p.min as usize,
             p.max as usize,
@@ -147,7 +214,12 @@ fn ranked_ranges(data: &[u8], p: ChunkParams, threshold: u32, ranked: bool) -> V
 // Huit positions consécutives, même score et même départage que R1.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-unsafe fn ranked_cut_avx2(data: &[u8], min: usize, max: usize, threshold: u32) -> usize {
+unsafe fn ranked_cut_avx2<const PERIODIC: bool>(
+    data: &[u8],
+    min: usize,
+    max: usize,
+    threshold: u32,
+) -> usize {
     use std::arch::x86_64::*;
 
     if data.len() <= min {
@@ -227,6 +299,9 @@ unsafe fn ranked_cut_avx2(data: &[u8], min: usize, max: usize, threshold: u32) -
         }
     }
     if data.len() > max {
+        if PERIODIC {
+            return periodic_fallback(data, min, limit).unwrap_or(best);
+        }
         best
     } else {
         limit
@@ -241,7 +316,7 @@ fn ranked_backend() -> &'static str {
     "scalar-fallback"
 }
 
-fn ranked_accelerated(data: &[u8], p: ChunkParams) -> Vec<Range<usize>> {
+fn ranked_accelerated<const PERIODIC: bool>(data: &[u8], p: ChunkParams) -> Vec<Range<usize>> {
     assert!(p.min >= 8 && p.min <= p.max);
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2") {
@@ -250,7 +325,7 @@ fn ranked_accelerated(data: &[u8], p: ChunkParams) -> Vec<Range<usize>> {
         while start < data.len() {
             // SAFETY: détection dynamique AVX2, min >= 8, max u32.
             let n = unsafe {
-                ranked_cut_avx2(
+                ranked_cut_avx2::<PERIODIC>(
                     &data[start..],
                     p.min as usize,
                     p.max as usize,
@@ -262,7 +337,7 @@ fn ranked_accelerated(data: &[u8], p: ChunkParams) -> Vec<Range<usize>> {
         }
         return ranges;
     }
-    ranked_ranges(data, p, RANKED_THRESHOLD, true)
+    ranked_ranges::<PERIODIC>(data, p, RANKED_THRESHOLD, true)
 }
 
 fn seq_cutpoint(
@@ -458,6 +533,8 @@ enum Algorithm {
     LocalThreshold,
     RankedR1,
     RankedAccelerated,
+    RankedR3,
+    RankedR3Accelerated,
 }
 
 impl Algorithm {
@@ -469,6 +546,8 @@ impl Algorithm {
             Self::LocalThreshold => "local-score-threshold-control",
             Self::RankedR1 => "tholoscdc-ranked-r1",
             Self::RankedAccelerated => "tholoscdc-ranked-r1-accelerated",
+            Self::RankedR3 => "tholoscdc-ranked-r3",
+            Self::RankedR3Accelerated => "tholoscdc-ranked-r3-accelerated",
         }
     }
 
@@ -480,9 +559,11 @@ impl Algorithm {
                 .collect(),
             Self::FastCdc => split(bytes, p),
             Self::SeqScalar => seq_ranges(bytes, p),
-            Self::LocalThreshold => ranked_ranges(bytes, p, LOCAL_THRESHOLD, false),
-            Self::RankedR1 => ranked_ranges(bytes, p, RANKED_THRESHOLD, true),
-            Self::RankedAccelerated => ranked_accelerated(bytes, p),
+            Self::LocalThreshold => ranked_ranges::<false>(bytes, p, LOCAL_THRESHOLD, false),
+            Self::RankedR1 => ranked_ranges::<false>(bytes, p, RANKED_THRESHOLD, true),
+            Self::RankedAccelerated => ranked_accelerated::<false>(bytes, p),
+            Self::RankedR3 => ranked_ranges::<true>(bytes, p, RANKED_THRESHOLD, true),
+            Self::RankedR3Accelerated => ranked_accelerated::<true>(bytes, p),
         }
     }
 }
@@ -582,13 +663,15 @@ fn summarize(
 
 const ALGORITHMS: [Algorithm; 3] = [Algorithm::Fixed, Algorithm::FastCdc, Algorithm::SeqScalar];
 
-const RANKED_ALGORITHMS: [Algorithm; 6] = [
+const RANKED_ALGORITHMS: [Algorithm; 8] = [
     Algorithm::Fixed,
     Algorithm::FastCdc,
     Algorithm::SeqScalar,
     Algorithm::LocalThreshold,
     Algorithm::RankedR1,
     Algorithm::RankedAccelerated,
+    Algorithm::RankedR3,
+    Algorithm::RankedR3Accelerated,
 ];
 
 fn compare(
@@ -601,8 +684,12 @@ fn compare(
     for ranges in &expected {
         validate_ranges(ranges, bytes.len(), p)?;
     }
-    if algorithms.len() == RANKED_ALGORITHMS.len() && expected[4] != expected[5] {
-        bail!("divergence R1 scalaire / accéléré");
+    if algorithms.len() == RANKED_ALGORITHMS.len() {
+        for (scalar, accelerated) in [(4, 5), (6, 7)] {
+            if expected[scalar] != expected[accelerated] {
+                bail!("divergence scalaire / accéléré");
+            }
+        }
     }
     let mut times = vec![Vec::new(); algorithms.len()];
     for round in 0..reps {
@@ -717,7 +804,8 @@ fn run(args: Args) -> Result<()> {
             "window": 8, "threshold_control": LOCAL_THRESHOLD,
             "threshold_r1": RANKED_THRESHOLD, "fallback": "last-minimum-rank",
             "eof": "first-anchor-or-eof", "calibrated_target": 131072,
-            "accelerated_backend": ranked_backend()
+            "accelerated_backend": ranked_backend(),
+            "r3_periodic_sample": 8192, "r3_max_period": 4096, "r3_max_candidates": 8
         })),
         "repetitions": args.repetitions,
         "cache_policy": "in-memory, OS cache uncontrolled",
@@ -760,18 +848,18 @@ mod tests {
             avg: 128,
             max: 256,
         };
-        let ends: Vec<_> = ranked_ranges(&data, p, 0, true)
+        let ends: Vec<_> = ranked_ranges::<false>(&data, p, 0, true)
             .iter()
             .map(|r| r.end)
             .collect();
         assert_eq!(ends, [146, 402, 658, 914, 1024]);
-        let ends: Vec<_> = ranked_ranges(&data, p, 0x0100_0000, true)
+        let ends: Vec<_> = ranked_ranges::<false>(&data, p, 0x0100_0000, true)
             .iter()
             .map(|r| r.end)
             .collect();
         assert_eq!(ends, [146, 247, 402, 503, 658, 759, 914, 1015, 1024]);
         let zeros = vec![0; 1024];
-        let ends: Vec<_> = ranked_ranges(&zeros, p, 0, true)
+        let ends: Vec<_> = ranked_ranges::<false>(&zeros, p, 0, true)
             .iter()
             .map(|r| r.end)
             .collect();
@@ -806,8 +894,12 @@ mod tests {
                             }
                             for threshold in [0, RANKED_THRESHOLD, 0x0100_0000, u32::MAX] {
                                 // SAFETY: AVX2 détecté et tailles valides.
-                                let got = unsafe { ranked_cut_avx2(&data, min, max, threshold) };
-                                assert_eq!(got, ranked_cut(&data, min, max, threshold, true));
+                                let got =
+                                    unsafe { ranked_cut_avx2::<false>(&data, min, max, threshold) };
+                                assert_eq!(
+                                    got,
+                                    ranked_cut::<false>(&data, min, max, threshold, true)
+                                );
                             }
                         }
                     }
@@ -818,10 +910,45 @@ mod tests {
                     max: 256,
                 };
                 assert_eq!(
-                    ranked_accelerated(&data, p),
-                    ranked_ranges(&data, p, RANKED_THRESHOLD, true)
+                    ranked_accelerated::<false>(&data, p),
+                    ranked_ranges::<false>(&data, p, RANKED_THRESHOLD, true)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn periodic_fallback_exact_and_bounded() {
+        let p = ChunkParams::default();
+        let limit = p.max as usize;
+        let zero = vec![0; limit + 1];
+        assert_eq!(periodic_fallback(&zero, p.min as usize, limit), Some(limit));
+        let data: Vec<u8> = (0..limit + 1).map(|i| (i % 17) as u8).collect();
+        let cut = limit - limit % 17;
+        assert_eq!(periodic_fallback(&data, p.min as usize, limit), Some(cut));
+        if cut < limit {
+            assert_eq!(periodic_fallback(&data, cut + 1, limit), None);
+        }
+        let mut motif = vec![1; 4096];
+        motif[123] = 0;
+        let adversarial: Vec<u8> = motif.iter().copied().cycle().take(limit + 1).collect();
+        // La limite d'essais peut manquer une période réelle.
+        assert_eq!(periodic_fallback(&adversarial, p.min as usize, limit), None);
+        motif[..8].copy_from_slice(&[2, 3, 4, 5, 6, 7, 8, 9]);
+        let repeated: Vec<u8> = motif.iter().copied().cycle().take(limit + 1).collect();
+        let cut = limit - 4096 + 123;
+        assert_eq!(
+            periodic_fallback(&repeated, p.min as usize, limit),
+            Some(cut)
+        );
+        let mut nonperiodic = vec![0; limit + 1];
+        nonperiodic[limit - 8192] = 123;
+        assert_eq!(periodic_fallback(&nonperiodic, p.min as usize, limit), None);
+        assert_eq!(periodic_fallback(&zero, 8, 100), None);
+        for bytes in [&zero, &data, &repeated, &nonperiodic] {
+            let scalar = ranked_ranges::<true>(bytes, p, RANKED_THRESHOLD, true);
+            assert_eq!(ranked_accelerated::<true>(bytes, p), scalar);
+            validate_ranges(&scalar, bytes.len(), p).unwrap();
         }
     }
 
