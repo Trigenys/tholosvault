@@ -89,3 +89,5 @@ Aucun changement de production. Prochain : calibrer/contrôler
 les tailles empiriques face à FastCDC, corriger low4, qualifier
 le traitement en flux à mémoire bornée. Aucun gain universel
 revendiqué.
+
+Reproduction : python bench/tools/periodic_r3_probe.py --holdout (NumPy). Cas adversarial p4096 à nombreux préfixes identiques : la limite de huit essais manque le motif ; test explicitant ce résultat négatif. La version Rust est à qualifier, le pilote local ne mesure pas son débit.

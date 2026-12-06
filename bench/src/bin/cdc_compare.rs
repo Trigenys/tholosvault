@@ -922,15 +922,21 @@ mod tests {
         let data: Vec<u8> = (0..limit + 1).map(|i| (i % 17) as u8).collect();
         let cut = limit - limit % 17;
         assert_eq!(periodic_fallback(&data, p.min as usize, limit), Some(cut));
-        assert_eq!(periodic_fallback(&data, cut + 1, limit), None);
+        if cut < limit {
+            assert_eq!(periodic_fallback(&data, cut + 1, limit), None);
+        }
         let mut motif = vec![1; 4096];
         motif[123] = 0;
+        let adversarial: Vec<u8> = motif.iter().copied().cycle().take(limit + 1).collect();
+        // La limite d'essais peut manquer une période réelle.
+        assert_eq!(
+            periodic_fallback(&adversarial, p.min as usize, limit),
+            None
+        );
+        motif[..8].copy_from_slice(&[2, 3, 4, 5, 6, 7, 8, 9]);
         let repeated: Vec<u8> = motif.iter().copied().cycle().take(limit + 1).collect();
         let cut = limit - 4096 + 123;
-        assert_eq!(
-            periodic_fallback(&repeated, p.min as usize, limit),
-            Some(cut)
-        );
+        assert_eq!(periodic_fallback(&repeated, p.min as usize, limit), Some(cut));
         let mut nonperiodic = vec![0; limit + 1];
         nonperiodic[limit - 8192] = 123;
         assert_eq!(periodic_fallback(&nonperiodic, p.min as usize, limit), None);
