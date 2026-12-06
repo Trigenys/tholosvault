@@ -103,3 +103,11 @@ Si le compromis n'est pas Pareto, conserver FastCDC. Une adaptation
 aux régions répétitives devra être localement déterministe et
 évaluée séparément sur de nouvelles graines, pas une règle
 globale au niveau du fichier. Aucun changement avant ADR TV-RD-030.
+
+## Tranche pratique — 6 décembre 2026
+
+CI 47414661439 : six jobs verts, Windows bench échoue dans verify_ranked.py sur durée nulle. Le vérificateur conserve les zéros (résolution de l'horloge), compte les observations à médiane nulle et publie null pour leur débit agrégé ; ni clamp ni suppression silencieuse. Linux : R1 réutilisation vs FastCDC en % : aléatoire 82,23/59,85 ; p4096 66,54/33,33 ; mixte 73,12/71,20 ; p17 45,83/41,67 ; low4 68,68/73,67 ; constant 75/83,33 ; zéro 79,17/83,33. Moyennes différentes : pas de verdict d'avantage à taille contrôlée. Débit R1 environ 2,7–4,75 fois inférieur à FastCDC selon catégorie (CI partagée).
+
+Optimisation AVX2 de R1 à frontières identiques : calcul de huit scores indépendants par VPSHUFB dans deux voies de 128 bits, opérations u32 modulo 2^32, première ancre via masque et bit de poids faible, minima par voie et dernier index en cas d'égalité, réduction scalaire et fin scalaire. Référence Rust https://doc.rust-lang.org/core/arch/x86_64/fn._mm256_shuffle_epi8.html ; détection AVX2 au runtime et repli scalaire. Chargement 16 octets strictement dans la tranche. Aucun changement de score, seuil, identités ni frontières. CI : six algorithmes dans le rapport distinct, égalité des frontières et métriques de réutilisation scalaire/accéléré obligatoire, backend déclaré. Tests différentiels 246000 cutpoints AVX2 si disponible et 5125 séquences entières (fallback inclus).
+
+Pilote C++ local g++ -O3 -std=c++17, CPU x86_64 AVX2 : 246000 comparaisons réussies ; 4 fichiers synthétiques de 16 Mio, cinq répétitions, médiane en Mio/s (scalaire/AVX2) zéro 772,96/4535,97 ; période17 842,66/4474,07 ; low4 628,80/3445,73 ; aléatoire 1028,16/5365,17. Ce pilote est une implémentation C++ du même calcul, pas un résultat Rust ou comparaison avec FastCDC sur le même hôte. CI Rust nécessaire. Ni débit de production, ni correction des régressions répétitives revendiqués.
