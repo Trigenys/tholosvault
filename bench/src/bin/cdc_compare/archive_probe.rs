@@ -372,12 +372,30 @@ pub(super) fn real_versions(manifest_path: &Path, out: &Path) -> Result<()> {
     {
         bail!("manifest réel invalide");
     }
-    let entries = manifest["versions"].as_array().context("versions absentes")?;
+    let entries = manifest["versions"]
+        .as_array()
+        .context("versions absentes")?;
     let fixed = [
-        ("train", "3.45.0", "f352e0a9cf3697c2bdb790705998121aa517fe36"),
-        ("train", "3.45.1", "189e44dfecdc7868bb860dfb5d98eab371318c37"),
-        ("holdout", "3.49.0", "659bafd05dee789298074283ce857e27e65ef675"),
-        ("holdout", "3.49.1", "3cd92ce875fd4e5601e535c35fef33494a6684e3"),
+        (
+            "train",
+            "3.45.0",
+            "f352e0a9cf3697c2bdb790705998121aa517fe36",
+        ),
+        (
+            "train",
+            "3.45.1",
+            "189e44dfecdc7868bb860dfb5d98eab371318c37",
+        ),
+        (
+            "holdout",
+            "3.49.0",
+            "659bafd05dee789298074283ce857e27e65ef675",
+        ),
+        (
+            "holdout",
+            "3.49.1",
+            "3cd92ce875fd4e5601e535c35fef33494a6684e3",
+        ),
     ];
     if entries.len() != fixed.len() {
         bail!("quatre versions attendues");
