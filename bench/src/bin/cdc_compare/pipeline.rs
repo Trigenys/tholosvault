@@ -31,11 +31,7 @@ impl Method {
     }
 }
 
-fn scan(
-    path: &Path,
-    method: Method,
-    mut emit: impl FnMut(u64, &[u8]) -> Result<()>,
-) -> Result<()> {
+fn scan(path: &Path, method: Method, mut emit: impl FnMut(u64, &[u8]) -> Result<()>) -> Result<()> {
     let source = File::open(path)?;
     let p = ChunkParams::default();
     match method {
@@ -348,7 +344,11 @@ mod tests {
     fn ordered_pipeline_matches_across_worker_counts() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("input.bin");
-        for data in [vec![], vec![0; 524289], (0..524289).map(|i| (i % 17) as u8).collect()] {
+        for data in [
+            vec![],
+            vec![0; 524289],
+            (0..524289).map(|i| (i % 17) as u8).collect(),
+        ] {
             fs::write(&path, &data).unwrap();
             let hash = blake3::hash(&data).to_hex().to_string();
             for method in [Method::Fast, Method::Ranked] {
