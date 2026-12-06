@@ -51,6 +51,9 @@ struct Args {
     #[cfg(feature = "experimental-archive")]
     #[arg(long, requires = "archive_probe", conflicts_with = "real_source")]
     matched_size: bool,
+    #[cfg(feature = "experimental-archive")]
+    #[arg(long, requires = "archive_probe", conflicts_with_all = ["real_source", "matched_size"])]
+    real_versions: bool,
 }
 
 #[derive(Deserialize)]
@@ -1224,6 +1227,9 @@ fn main() -> Result<()> {
     let args = Args::parse();
     #[cfg(feature = "experimental-archive")]
     if args.archive_probe {
+        if args.real_versions {
+            return archive_probe::real_versions(&args.manifest, &args.out);
+        }
         if args.matched_size {
             return archive_probe::matched(&args.manifest, &args.out);
         }
