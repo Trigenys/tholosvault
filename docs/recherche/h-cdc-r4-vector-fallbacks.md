@@ -42,7 +42,7 @@ anticipés, une recherche par fenêtre). Période17 : 0,184190 ->
 0,133005 microseconde par appel ; période4096 : 30,0193 ->
 11,5652 microsecondes. 10000 appels par lot, cache chaud.
 Résultats de microbench C++, pas Rust, ni comparaison FastCDC.
-La source du pilote est à archiver avec les preuves avant publication.
+Source reproduite : bench/tools/r4_fallback_avx2_probe.cpp ; g++ 14.2.0 (Debian 14.2.0-19), commande g++ -O3 -std=c++17 bench/tools/r4_fallback_avx2_probe.cpp -o r4_fallback_probe. SHA256 du fichier local exécuté : 7d1c85f1286d84e0194fe866baaeda55ac367dfd7030d6d3cc6673f88890c305 ; vérifier l'identité de la copie versionnée avant réutilisation.
 
 ## Qualification
 
