@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::hint::black_box;
+use std::io::{self, Read};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -524,6 +525,157 @@ fn ranked_accelerated<const MODE: u8>(data: &[u8], p: ChunkParams) -> Vec<Range<
     ranked_ranges::<MODE>(data, p, RANKED_THRESHOLD, true)
 }
 
+// Le flux reste indépendant de la granularité des lectures de Read.
+#[derive(Default, serde::Serialize)]
+struct StreamStats {
+    bytes: u64,
+    chunks: u64,
+    read_calls: u64,
+    interrupted: u64,
+    copied_bytes: u64,
+    peak_live_bytes: usize,
+    buffer_capacity: usize,
+}
+
+fn ranked_stream<R: Read, F: FnMut(u64, &[u8]) -> Result<()>>(
+    mut source: R,
+    p: ChunkParams,
+    accelerated: bool,
+    mut emit: F,
+) -> Result<StreamStats> {
+    p.validate()?;
+    let min = p.min as usize;
+    let max = p.max as usize;
+    // Limite volontaire du banc, indépendante de la taille du fichier.
+    if min < 16 || max > MAX_FILE {
+        bail!("profil streaming expérimental non pris en charge");
+    }
+    let lookahead = max.checked_add(1).context("fenêtre excessive")?;
+    let capacity = lookahead.checked_mul(2).context("tampon excessif")?;
+    let mut buffer = Vec::new();
+    buffer.try_reserve_exact(capacity)?;
+    buffer.resize(capacity, 0u8);
+    let mut stats = StreamStats {
+        buffer_capacity: buffer.capacity(),
+        ..StreamStats::default()
+    };
+    let (mut start, mut end) = (0, 0);
+    let mut eof = false;
+    #[cfg(target_arch = "x86_64")]
+    let avx2 = accelerated && std::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = accelerated;
+    loop {
+        while end - start < lookahead && !eof {
+            if end == buffer.len() {
+                let available = end - start;
+                buffer.copy_within(start..end, 0);
+                stats.copied_bytes = stats.copied_bytes.saturating_add(available as u64);
+                start = 0;
+                end = available;
+            }
+            stats.read_calls = stats.read_calls.saturating_add(1);
+            match source.read(&mut buffer[end..]) {
+                Ok(0) => eof = true,
+                Ok(n) => {
+                    if n > buffer.len() - end {
+                        bail!("lecteur Read non conforme");
+                    }
+                    end += n;
+                    stats.peak_live_bytes = stats.peak_live_bytes.max(end - start);
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    stats.interrupted = stats.interrupted.saturating_add(1);
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        if start == end {
+            return Ok(stats);
+        }
+        // max+1 distingue un suffixe à EOF d'une fenêtre non terminale.
+        let window = &buffer[start..start + (end - start).min(lookahead)];
+        #[cfg(target_arch = "x86_64")]
+        let n = if avx2 {
+            // SAFETY: AVX2 détecté, profil validé, tranche dans le tampon.
+            unsafe { ranked_cut_avx2::<5>(window, min, max, RANKED_THRESHOLD) }
+        } else {
+            ranked_cut::<4>(window, min, max, RANKED_THRESHOLD, true)
+        };
+        #[cfg(not(target_arch = "x86_64"))]
+        let n = ranked_cut::<4>(window, min, max, RANKED_THRESHOLD, true);
+        if n == 0 || n > max || n > window.len() || (n < min && n != window.len()) {
+            bail!("frontière streaming invalide");
+        }
+        let next = stats
+            .bytes
+            .checked_add(n as u64)
+            .context("offset u64 dépassé")?;
+        // Le callback emprunte le chunk, sans allocation par chunk du lecteur.
+        emit(stats.bytes, &window[..n])?;
+        stats.bytes = next;
+        stats.chunks = stats.chunks.saturating_add(1);
+        start += n;
+    }
+}
+
+struct LimitedReader<R> {
+    inner: R,
+    step: usize,
+}
+
+impl<R: Read> Read for LimitedReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = buf.len().min(self.step);
+        self.inner.read(&mut buf[..n])
+    }
+}
+
+fn verify_stream<R: Read>(
+    source: R,
+    bytes: &[u8],
+    ranges: &[Range<usize>],
+    p: ChunkParams,
+    accelerated: bool,
+    step: usize,
+    source_name: &str,
+) -> Result<Value> {
+    let mut index = 0;
+    let mut ends = Vec::new();
+    let mut hash = blake3::Hasher::new();
+    let stats = ranked_stream(
+        LimitedReader {
+            inner: source,
+            step,
+        },
+        p,
+        accelerated,
+        |offset, chunk| {
+            let r = ranges
+                .get(index)
+                .context("chunk streaming supplémentaire")?;
+            if offset != r.start as u64 || chunk != &bytes[r.clone()] {
+                bail!("divergence streaming à la frontière {}", r.start);
+            }
+            hash.update(chunk);
+            ends.push(r.end);
+            index += 1;
+            Ok(())
+        },
+    )?;
+    if index != ranges.len() || stats.bytes != bytes.len() as u64 {
+        bail!("couverture streaming incomplète");
+    }
+    Ok(json!({
+        "source": source_name,
+        "accelerated": accelerated,
+        "read_step": step,
+        "end_offsets": ends,
+        "blake3": hash.finalize().to_hex().to_string(),
+        "stats": stats,
+    }))
+}
+
 fn seq_cutpoint(
     data: &[u8],
     min: usize,
@@ -971,6 +1123,35 @@ fn run(args: Args) -> Result<()> {
                     .map_or(Value::Null, |r| locality(&base_ranges[i], ranges, r));
                 observations.push(observation);
             }
+            let streaming = if args.ranked {
+                let ranges = &comparisons[10].0;
+                let mut checks = Vec::new();
+                for accelerated in [false, true] {
+                    for step in [31, 4096, 65536, 1048576] {
+                        checks.push(verify_stream(
+                            bytes.as_slice(),
+                            &bytes,
+                            ranges,
+                            p,
+                            accelerated,
+                            step,
+                            "slice",
+                        )?);
+                    }
+                }
+                checks.push(verify_stream(
+                    fs::File::open(dir.join(variant))?,
+                    &bytes,
+                    ranges,
+                    p,
+                    true,
+                    65536,
+                    "file",
+                )?);
+                Some(checks)
+            } else {
+                None
+            };
             if variant == "base.bin" {
                 base_bytes = bytes;
             }
@@ -980,7 +1161,8 @@ fn run(args: Args) -> Result<()> {
                 "seed": case.seed,
                 "variant": variant,
                 "blake3": entry.blake3,
-                "observations": observations
+                "observations": observations,
+                "streaming": streaming
             }));
         }
     }
@@ -1237,6 +1419,137 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn streaming_matches_memory_and_eof() {
+        let p = ChunkParams {
+            min: 64,
+            avg: 128,
+            max: 256,
+        };
+        let mut rng = 61205u64;
+        for len in [0, 1, 63, 64, 255, 256, 257, 511, 512, 513, 4097] {
+            for kind in 0..4 {
+                let data: Vec<u8> = (0..len)
+                    .map(|i| {
+                        rng ^= rng << 13;
+                        rng ^= rng >> 7;
+                        rng ^= rng << 17;
+                        match kind {
+                            0 => 0,
+                            1 => (i % 17) as u8,
+                            2 => (rng % 4) as u8,
+                            _ => rng as u8,
+                        }
+                    })
+                    .collect();
+                let ranges = ranked_ranges::<4>(&data, p, RANKED_THRESHOLD, true);
+                for accelerated in [false, true] {
+                    for step in [1, 7, 255, 256, 257, 4096] {
+                        verify_stream(
+                            data.as_slice(),
+                            &data,
+                            &ranges,
+                            p,
+                            accelerated,
+                            step,
+                            "slice",
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    struct FaultReader {
+        data: Vec<u8>,
+        position: usize,
+        interrupted: bool,
+        fail: bool,
+    }
+
+    impl Read for FaultReader {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            if self.position == self.data.len() {
+                if self.fail {
+                    return Err(io::Error::other("injected read failure"));
+                }
+                return Ok(0);
+            }
+            let n = buf.len().min(self.data.len() - self.position);
+            buf[..n].copy_from_slice(&self.data[self.position..self.position + n]);
+            self.position += n;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn streaming_errors_are_not_eof() {
+        let p = ChunkParams {
+            min: 64,
+            avg: 128,
+            max: 256,
+        };
+        let reader = |fail| FaultReader {
+            data: vec![0; 257],
+            position: 0,
+            interrupted: false,
+            fail,
+        };
+        let stats = ranked_stream(reader(false), p, false, |_, _| Ok(())).unwrap();
+        assert_eq!(stats.bytes, 257);
+        assert_eq!(stats.interrupted, 1);
+        let mut delivered = 0;
+        assert!(ranked_stream(reader(true), p, false, |_, chunk| {
+            delivered += chunk.len();
+            Ok(())
+        })
+        .is_err());
+        assert_eq!(delivered, 256);
+        let mut calls = 0;
+        assert!(ranked_stream(reader(false), p, true, |_, _| {
+            calls += 1;
+            bail!("injected sink failure")
+        })
+        .is_err());
+        assert_eq!(calls, 1);
+    }
+
+    struct ZeroSource(u64);
+
+    impl Read for ZeroSource {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = self.0.min(buf.len() as u64) as usize;
+            buf[..n].fill(0);
+            self.0 -= n as u64;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn streaming_generated_large_input_is_bounded() {
+        let p = ChunkParams::default();
+        let size = (64u64 << 20) + 17;
+        let mut chunks = 0;
+        let stats = ranked_stream(ZeroSource(size), p, true, |offset, chunk| {
+            assert_eq!(offset, chunks * u64::from(p.max));
+            assert_eq!(chunk.len() as u64, (size - offset).min(u64::from(p.max)));
+            assert!(chunk.iter().all(|&b| b == 0));
+            chunks += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(stats.bytes, size);
+        assert_eq!(stats.chunks, 257);
+        assert_eq!(stats.chunks, chunks);
+        assert!(stats.peak_live_bytes <= 2 * (p.max as usize + 1));
+        assert!(stats.buffer_capacity >= stats.peak_live_bytes);
     }
 
     #[test]
