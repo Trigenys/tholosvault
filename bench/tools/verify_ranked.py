@@ -8,7 +8,8 @@ from statistics import median
 ALGS = {"fixed", "fastcdc-v2020-production", "seqcdc-scalar-rust-candidate",
         "local-score-threshold-control", "tholoscdc-ranked-r1",
         "tholoscdc-ranked-r1-accelerated", "tholoscdc-ranked-r3",
-        "tholoscdc-ranked-r3-accelerated"}
+        "tholoscdc-ranked-r3-accelerated", "tholoscdc-ranked-r4",
+        "tholoscdc-ranked-r4-accelerated"}
 
 
 def verify(doc):
@@ -29,7 +30,7 @@ def verify(doc):
         obs = row["observations"]
         assert len(obs) == len(ALGS) and {x["algorithm"] for x in obs} == ALGS
         by_algorithm = {o["algorithm"]: o for o in obs}
-        for candidate in ("tholoscdc-ranked-r1", "tholoscdc-ranked-r3"):
+        for candidate in ("tholoscdc-ranked-r1", "tholoscdc-ranked-r3", "tholoscdc-ranked-r4"):
             scalar = by_algorithm[candidate]
             accelerated = by_algorithm[candidate + "-accelerated"]
             for field in ("end_offsets", "logical_reused_bytes", "unique_reused_bytes",
