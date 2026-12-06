@@ -18,6 +18,9 @@ use vault_core::chunk::{split, ChunkParams};
 #[path = "cdc_compare/pipeline.rs"]
 mod pipeline;
 
+#[path = "cdc_compare/dedup_pipeline.rs"]
+mod dedup_pipeline;
+
 #[derive(Parser)]
 struct Args {
     #[arg(long)]
@@ -32,6 +35,9 @@ struct Args {
     /// Banc isolé de lecture, hachage et compression.
     #[arg(long, conflicts_with = "ranked")]
     pipeline: bool,
+    /// Banc de déduplication et d'écriture ordonnée.
+    #[arg(long, conflicts_with_all = ["ranked", "pipeline"])]
+    dedup_pipeline: bool,
 }
 
 #[derive(Deserialize)]
@@ -1203,7 +1209,9 @@ fn run(args: Args) -> Result<()> {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    if args.pipeline {
+    if args.dedup_pipeline {
+        dedup_pipeline::run(&args.manifest, &args.out)
+    } else if args.pipeline {
         pipeline::run(&args.manifest, &args.out)
     } else {
         run(args)
