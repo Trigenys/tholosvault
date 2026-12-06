@@ -160,7 +160,13 @@ pub(super) fn run(manifest_path: &Path, out: &Path, real_source: Option<&Path>) 
     fs::create_dir(&output)?;
     let mut cases = Vec::new();
     for kind in [
-        "zero", "constant", "period17", "period4096", "low4", "random", "mixed",
+        "zero",
+        "constant",
+        "period17",
+        "period4096",
+        "low4",
+        "random",
+        "mixed",
     ] {
         let src = tmp.path().join(kind);
         fs::create_dir(&src)?;
@@ -210,9 +216,7 @@ mod tests {
         let opts = PackOptions::default();
         pack_dir(&src, &dst, &opts).unwrap();
         let before = fs::read(&dst).unwrap();
-        let result = vault_core::writer::pack_dir_experimental(&src, &dst, &opts, |_, _, _| {
-            Ok(())
-        });
+        let result = vault_core::writer::pack_dir_experimental(&src, &dst, &opts, |_, _, _| Ok(()));
         assert!(result.is_err());
         assert_eq!(fs::read(&dst).unwrap(), before);
         assert!(!vault_core::writer::tmp_path(&dst).exists());
