@@ -17,13 +17,13 @@ const FIXTURE_BYTES: usize = 16 << 20;
 const LEVEL: i32 = 3;
 
 #[derive(Clone, Copy)]
-enum Method {
+pub(super) enum Method {
     Fast,
     Ranked,
 }
 
 impl Method {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Fast => "fastcdc-production",
             Self::Ranked => "r4-optimized",
@@ -31,7 +31,11 @@ impl Method {
     }
 }
 
-fn scan(path: &Path, method: Method, mut emit: impl FnMut(u64, &[u8]) -> Result<()>) -> Result<()> {
+pub(super) fn scan(
+    path: &Path,
+    method: Method,
+    mut emit: impl FnMut(u64, &[u8]) -> Result<()>,
+) -> Result<()> {
     let source = File::open(path)?;
     let p = ChunkParams::default();
     match method {
