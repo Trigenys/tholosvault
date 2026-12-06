@@ -22,6 +22,9 @@ struct Args {
     out: PathBuf,
     #[arg(long, default_value_t = 5)]
     repetitions: usize,
+    /// Inclure les deux candidats à empreinte locale (rapport séparé).
+    #[arg(long)]
+    ranked: bool,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +85,185 @@ type Observation = (Vec<Range<usize>>, Vec<u64>);
 const SEQ_THRESHOLD: usize = 7;
 const SEQ_TRIGGER: usize = 100;
 const SEQ_JUMP: usize = 128;
+
+// Calibration exploratoire indépendante à 128 Kio ; voir le protocole R1.
+const LOCAL_THRESHOLD: u32 = 55_108;
+const RANKED_THRESHOLD: u32 = 50_535;
+
+fn score(window: &[u8]) -> u32 {
+    let a = u32::from_le_bytes(window[..4].try_into().unwrap());
+    let b = u32::from_le_bytes(window[4..8].try_into().unwrap());
+    let mut x = (a ^ b.rotate_left(13)).wrapping_add(0x9e37_79b9);
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x85eb_ca6b);
+    x ^= x >> 13;
+    x = x.wrapping_mul(0xc2b2_ae35);
+    x ^ (x >> 16)
+}
+
+fn ranked_cut(data: &[u8], min: usize, max: usize, threshold: u32, ranked: bool) -> usize {
+    if data.len() <= min {
+        return data.len();
+    }
+    let limit = data.len().min(max);
+    let mut best = min;
+    let mut best_score = u32::MAX;
+    for pos in min..=limit {
+        let rank = score(&data[pos - 8..pos]);
+        if rank <= threshold {
+            return pos;
+        }
+        // Dernière occurrence du rang minimal : règle R1 figée.
+        if rank <= best_score {
+            best_score = rank;
+            best = pos;
+        }
+    }
+    if ranked && data.len() > max {
+        best
+    } else {
+        limit
+    }
+}
+
+fn ranked_ranges(data: &[u8], p: ChunkParams, threshold: u32, ranked: bool) -> Vec<Range<usize>> {
+    assert!(p.min >= 8 && p.min <= p.max);
+    let mut ranges = Vec::new();
+    let mut start = 0;
+    while start < data.len() {
+        let len = ranked_cut(
+            &data[start..],
+            p.min as usize,
+            p.max as usize,
+            threshold,
+            ranked,
+        );
+        ranges.push(start..start + len);
+        start += len;
+    }
+    ranges
+}
+
+// Huit positions consécutives, même score et même départage que R1.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn ranked_cut_avx2(data: &[u8], min: usize, max: usize, threshold: u32) -> usize {
+    use std::arch::x86_64::*;
+
+    if data.len() <= min {
+        return data.len();
+    }
+    let limit = data.len().min(max);
+    let mut pos = min;
+    let mut best = min;
+    let mut best_score = u32::MAX;
+    let mask_a = _mm256_setr_epi8(
+        0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6, 4, 5, 6, 7, 5, 6, 7, 8, 6, 7, 8, 9, 7, 8,
+        9, 10,
+    );
+    let mask_b = _mm256_add_epi8(mask_a, _mm256_set1_epi8(4));
+    let th = _mm256_set1_epi32(threshold as i32);
+    let lanes = _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
+    let mut minima = _mm256_set1_epi32(-1);
+    let mut positions = _mm256_setzero_si256();
+    // min >= 8 et max <= u32::MAX (profil du banc).
+    // Une lecture de 16 octets exige pos + 8 <= data.len(), même
+    // si les huit fenêtres utiles ne couvrent que 15 octets.
+    while pos <= limit && limit - pos >= 7 && data.len() - pos >= 8 {
+        // SAFETY: garde ci-dessus et min >= 8 ; loadu sans alignement requis.
+        let raw = unsafe { _mm_loadu_si128(data.as_ptr().add(pos - 8).cast::<__m128i>()) };
+        let v = _mm256_broadcastsi128_si256(raw);
+        let a = _mm256_shuffle_epi8(v, mask_a);
+        let b = _mm256_shuffle_epi8(v, mask_b);
+        let rotated = _mm256_or_si256(_mm256_slli_epi32::<13>(b), _mm256_srli_epi32::<19>(b));
+        let mut x = _mm256_add_epi32(
+            _mm256_xor_si256(a, rotated),
+            _mm256_set1_epi32(0x9e37_79b9u32 as i32),
+        );
+        x = _mm256_xor_si256(x, _mm256_srli_epi32::<16>(x));
+        x = _mm256_mullo_epi32(x, _mm256_set1_epi32(0x85eb_ca6bu32 as i32));
+        x = _mm256_xor_si256(x, _mm256_srli_epi32::<13>(x));
+        x = _mm256_mullo_epi32(x, _mm256_set1_epi32(0xc2b2_ae35u32 as i32));
+        x = _mm256_xor_si256(x, _mm256_srli_epi32::<16>(x));
+        let hits = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(
+            _mm256_min_epu32(x, th),
+            x,
+        ))) as u32;
+        if hits != 0 {
+            return pos + hits.trailing_zeros() as usize;
+        }
+        minima = _mm256_min_epu32(minima, x);
+        let update = _mm256_cmpeq_epi32(minima, x);
+        positions = _mm256_blendv_epi8(
+            positions,
+            _mm256_add_epi32(_mm256_set1_epi32(pos as i32), lanes),
+            update,
+        );
+        pos += 8;
+    }
+    let mut ranks = [0u32; 8];
+    let mut offsets = [0u32; 8];
+    // SAFETY: chaque tableau contient exactement 32 octets inscriptibles.
+    unsafe {
+        _mm256_storeu_si256(ranks.as_mut_ptr().cast::<__m256i>(), minima);
+        _mm256_storeu_si256(offsets.as_mut_ptr().cast::<__m256i>(), positions);
+    }
+    for (rank, offset) in ranks.into_iter().zip(offsets) {
+        let p = offset as usize;
+        if p != 0 && (rank < best_score || (rank == best_score && p > best)) {
+            best_score = rank;
+            best = p;
+        }
+    }
+    // Fin scalaire, notamment lorsque le chargement de 16 octets dépasserait EOF.
+    for p in pos..=limit {
+        let rank = score(&data[p - 8..p]);
+        if rank <= threshold {
+            return p;
+        }
+        if rank <= best_score {
+            best_score = rank;
+            best = p;
+        }
+    }
+    if data.len() > max {
+        best
+    } else {
+        limit
+    }
+}
+
+fn ranked_backend() -> &'static str {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        return "avx2";
+    }
+    "scalar-fallback"
+}
+
+fn ranked_accelerated(data: &[u8], p: ChunkParams) -> Vec<Range<usize>> {
+    assert!(p.min >= 8 && p.min <= p.max);
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        let mut ranges = Vec::new();
+        let mut start = 0;
+        while start < data.len() {
+            // SAFETY: détection dynamique AVX2, min >= 8, max u32.
+            let n = unsafe {
+                ranked_cut_avx2(
+                    &data[start..],
+                    p.min as usize,
+                    p.max as usize,
+                    RANKED_THRESHOLD,
+                )
+            };
+            ranges.push(start..start + n);
+            start += n;
+        }
+        return ranges;
+    }
+    ranked_ranges(data, p, RANKED_THRESHOLD, true)
+}
 
 fn seq_cutpoint(
     data: &[u8],
@@ -273,6 +455,9 @@ enum Algorithm {
     Fixed,
     FastCdc,
     SeqScalar,
+    LocalThreshold,
+    RankedR1,
+    RankedAccelerated,
 }
 
 impl Algorithm {
@@ -281,6 +466,9 @@ impl Algorithm {
             Self::Fixed => "fixed",
             Self::FastCdc => "fastcdc-v2020-production",
             Self::SeqScalar => "seqcdc-scalar-rust-candidate",
+            Self::LocalThreshold => "local-score-threshold-control",
+            Self::RankedR1 => "tholoscdc-ranked-r1",
+            Self::RankedAccelerated => "tholoscdc-ranked-r1-accelerated",
         }
     }
 
@@ -292,6 +480,9 @@ impl Algorithm {
                 .collect(),
             Self::FastCdc => split(bytes, p),
             Self::SeqScalar => seq_ranges(bytes, p),
+            Self::LocalThreshold => ranked_ranges(bytes, p, LOCAL_THRESHOLD, false),
+            Self::RankedR1 => ranked_ranges(bytes, p, RANKED_THRESHOLD, true),
+            Self::RankedAccelerated => ranked_accelerated(bytes, p),
         }
     }
 }
@@ -391,13 +582,29 @@ fn summarize(
 
 const ALGORITHMS: [Algorithm; 3] = [Algorithm::Fixed, Algorithm::FastCdc, Algorithm::SeqScalar];
 
-fn compare(bytes: &[u8], p: ChunkParams, reps: usize) -> Result<[Observation; 3]> {
-    let algorithms = ALGORITHMS;
-    let expected = algorithms.map(|a| a.ranges(bytes, p));
+const RANKED_ALGORITHMS: [Algorithm; 6] = [
+    Algorithm::Fixed,
+    Algorithm::FastCdc,
+    Algorithm::SeqScalar,
+    Algorithm::LocalThreshold,
+    Algorithm::RankedR1,
+    Algorithm::RankedAccelerated,
+];
+
+fn compare(
+    bytes: &[u8],
+    p: ChunkParams,
+    reps: usize,
+    algorithms: &[Algorithm],
+) -> Result<Vec<Observation>> {
+    let expected: Vec<_> = algorithms.iter().map(|a| a.ranges(bytes, p)).collect();
     for ranges in &expected {
         validate_ranges(ranges, bytes.len(), p)?;
     }
-    let mut times = [Vec::new(), Vec::new(), Vec::new()];
+    if algorithms.len() == RANKED_ALGORITHMS.len() && expected[4] != expected[5] {
+        bail!("divergence R1 scalaire / accéléré");
+    }
+    let mut times = vec![Vec::new(); algorithms.len()];
     for round in 0..reps {
         for j in 0..algorithms.len() {
             let i = (j + round) % algorithms.len();
@@ -409,9 +616,7 @@ fn compare(bytes: &[u8], p: ChunkParams, reps: usize) -> Result<[Observation; 3]
             }
         }
     }
-    let [a, b, c] = expected;
-    let [ta, tb, tc] = times;
-    Ok([(a, ta), (b, tb), (c, tc)])
+    Ok(expected.into_iter().zip(times).collect())
 }
 
 fn run(args: Args) -> Result<()> {
@@ -427,6 +632,11 @@ fn run(args: Args) -> Result<()> {
     let p = ChunkParams::default();
     p.validate()?;
     let provenance = provenance()?;
+    let algorithms = if args.ranked {
+        &RANKED_ALGORITHMS[..]
+    } else {
+        &ALGORITHMS[..]
+    };
     let mut seen = BTreeSet::new();
     let mut results = Vec::new();
     for case in &manifest.cases {
@@ -444,9 +654,9 @@ fn run(args: Args) -> Result<()> {
         if !fs::symlink_metadata(&dir)?.is_dir() {
             bail!("répertoire CDC invalide");
         }
-        let mut bases = [Index::new(), Index::new(), Index::new()];
+        let mut bases = vec![Index::new(); algorithms.len()];
         let mut base_bytes = Vec::new();
-        let mut base_ranges = [Vec::new(), Vec::new(), Vec::new()];
+        let mut base_ranges = vec![Vec::new(); algorithms.len()];
         for variant in VARIANTS {
             let mut entries = case.files.iter().filter(|e| e.path == variant);
             let entry = entries.next().context("variante manquante")?;
@@ -464,14 +674,14 @@ fn run(args: Args) -> Result<()> {
                     &case.edits,
                 )?)
             };
-            let comparisons = compare(&bytes, p, args.repetitions)?;
+            let comparisons = compare(&bytes, p, args.repetitions, algorithms)?;
             let mut observations = Vec::new();
             for (i, (ranges, times)) in comparisons.iter().enumerate() {
                 if variant == "base.bin" {
                     bases[i] = keys(&bytes, ranges).into_iter().collect();
                     base_ranges[i] = ranges.clone();
                 }
-                let alg = ALGORITHMS[i];
+                let alg = algorithms[i];
                 let mut observation = summarize(alg, &bytes, ranges, times, &bases[i], p);
                 observation["locality"] = regions
                     .as_ref()
@@ -503,6 +713,12 @@ fn run(args: Args) -> Result<()> {
             "mode": "inc",
             "reference_commit": "8e2697cbf6332ac5da6dc615bfab82a720e820e4"
         },
+        "ranked_parameters": args.ranked.then(|| json!({
+            "window": 8, "threshold_control": LOCAL_THRESHOLD,
+            "threshold_r1": RANKED_THRESHOLD, "fallback": "last-minimum-rank",
+            "eof": "first-anchor-or-eof", "calibrated_target": 131072,
+            "accelerated_backend": ranked_backend()
+        })),
         "repetitions": args.repetitions,
         "cache_policy": "in-memory, OS cache uncontrolled",
         "provenance": provenance,
@@ -525,10 +741,86 @@ mod tests {
         let p = ChunkParams::default();
         for len in [0, 1, p.min as usize, p.max as usize + 1] {
             let bytes = vec![0; len];
-            let results = compare(&bytes, p, 2).unwrap();
+            let results = compare(&bytes, p, 2, &RANKED_ALGORITHMS).unwrap();
             assert!(results.iter().all(|(_, ns)| ns.len() == 2));
             for (ranges, _) in results {
                 validate_ranges(&ranges, len, p).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn ranked_golden_vectors() {
+        // Vecteurs indépendants générés par l'oracle NumPy.
+        assert_eq!(score(&[0; 8]), 2_462_723_854);
+        let data: Vec<u8> = (0..1024).map(|i| (i % 256) as u8).collect();
+        assert_eq!(score(&data[..8]), 747_723_274);
+        let p = ChunkParams {
+            min: 64,
+            avg: 128,
+            max: 256,
+        };
+        let ends: Vec<_> = ranked_ranges(&data, p, 0, true)
+            .iter()
+            .map(|r| r.end)
+            .collect();
+        assert_eq!(ends, [146, 402, 658, 914, 1024]);
+        let ends: Vec<_> = ranked_ranges(&data, p, 0x0100_0000, true)
+            .iter()
+            .map(|r| r.end)
+            .collect();
+        assert_eq!(ends, [146, 247, 402, 503, 658, 759, 914, 1015, 1024]);
+        let zeros = vec![0; 1024];
+        let ends: Vec<_> = ranked_ranges(&zeros, p, 0, true)
+            .iter()
+            .map(|r| r.end)
+            .collect();
+        assert_eq!(ends, [256, 512, 768, 1024]);
+    }
+
+    #[test]
+    fn ranked_accelerated_matches_scalar() {
+        let mut rng = 61104u64;
+        for kind in 0..5 {
+            for n in 0..=1024 {
+                let data: Vec<u8> = (0..n)
+                    .map(|i| {
+                        rng ^= rng << 13;
+                        rng ^= rng >> 7;
+                        rng ^= rng << 17;
+                        match kind {
+                            0 => 0,
+                            1 => 170,
+                            2 => (i % 17) as u8,
+                            3 => (rng % 4) as u8,
+                            _ => rng as u8,
+                        }
+                    })
+                    .collect();
+                #[cfg(target_arch = "x86_64")]
+                if std::is_x86_feature_detected!("avx2") {
+                    for min in [8, 16, 64, 128] {
+                        for max in [127, 128, 255, 256, 511, 512, 513] {
+                            if min > max {
+                                continue;
+                            }
+                            for threshold in [0, RANKED_THRESHOLD, 0x0100_0000, u32::MAX] {
+                                // SAFETY: AVX2 détecté et tailles valides.
+                                let got = unsafe { ranked_cut_avx2(&data, min, max, threshold) };
+                                assert_eq!(got, ranked_cut(&data, min, max, threshold, true));
+                            }
+                        }
+                    }
+                }
+                let p = ChunkParams {
+                    min: 64,
+                    avg: 128,
+                    max: 256,
+                };
+                assert_eq!(
+                    ranked_accelerated(&data, p),
+                    ranked_ranges(&data, p, RANKED_THRESHOLD, true)
+                );
             }
         }
     }
