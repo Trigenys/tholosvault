@@ -22,6 +22,8 @@ rayon = { workspace = true, optional = true }
 # cœur unique ou une empreinte minimale : `--no-default-features`.
 default = ["parallel"]
 parallel = ["dep:rayon"]
+# Point d’injection opt-in pour le banc, jamais activé par défaut.
+experimental-chunker = []
 
 [dev-dependencies]
 tempfile.workspace = true

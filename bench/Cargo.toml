@@ -15,6 +15,7 @@ build = "build.rs"
 [features]
 default = ["winfsp"]
 winfsp = ["vault-mount/winfsp", "dep:winfsp"]
+experimental-archive = ["vault-core/experimental-chunker"]
 
 [[bin]]
 name = "tholos-bench"

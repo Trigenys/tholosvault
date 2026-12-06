@@ -164,6 +164,11 @@ jobs:
         run: |
           cargo run -p vault-bench --bin cdc_compare --release --locked --quiet -- --dedup-pipeline --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json --out bench/results/live-ci/cdc-dedup-pipeline.json
           python bench/tools/verify_dedup_pipeline.py bench/results/live-ci/cdc-dedup-pipeline.json
+      - name: TholosCDC — archives complètes et corpus source réel
+        run: |
+          cargo test -p vault-bench --bin cdc_compare --features experimental-archive --locked archive_probe::tests
+          cargo run -p vault-bench --bin cdc_compare --features experimental-archive --release --locked --quiet -- --archive-probe --real-source crates/vault-core/src --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json --out bench/results/live-ci/cdc-archive-probe.json
+          python bench/tools/verify_archive_probe.py bench/results/live-ci/cdc-archive-probe.json
       - name: H-CDC-B — granularité logique adaptative
         run: cargo run -p vault-bench --bin cdc_hierarchy --release --locked --quiet -- --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json --out bench/results/live-ci/cdc-hierarchy.json
       - name: Recettes de production et index adaptatif
@@ -218,6 +223,7 @@ jobs:
             bench/results/live-ci/cdc-ranked.json
             bench/results/live-ci/cdc-pipeline.json
             bench/results/live-ci/cdc-dedup-pipeline.json
+            bench/results/live-ci/cdc-archive-probe.json
             bench/results/live-ci/cdc-hierarchy.json
             bench/results/live-ci/recipes-cdc.json
             bench/results/live-ci/recipes-core.json

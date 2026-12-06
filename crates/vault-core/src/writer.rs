@@ -87,6 +87,61 @@ pub fn tmp_path(dst: &Path) -> PathBuf {
 /// dans le fichier `dst`, remplacé atomiquement s'il existe (voir l'en-tête
 /// du module). `dst` et son temporaire ne sont jamais archivés eux-mêmes.
 pub fn pack_dir(src_dir: &Path, dst: &Path, opts: &PackOptions) -> Result<PackSummary> {
+    pack_dir_with(src_dir, dst, opts, |abs, params, emit| {
+        let file = fs::File::open(abs).map_err(|e| Error::io(abs, e))?;
+        for piece in chunk::split_reader(file, params) {
+            let piece = piece.map_err(|e| Error::io(abs, e))?;
+            emit(&piece)?;
+        }
+        Ok(())
+    })
+}
+
+/// Point d'injection réservé au banc : le scanner doit restituer exactement
+/// le fichier, dans l'ordre, avec des morceaux non vides et bornés.
+/// Les racines dépendent des frontières. Ne pas publier ces archives
+/// comme sorties de production ni utiliser un scanner non fiable.
+#[cfg(feature = "experimental-chunker")]
+#[doc(hidden)]
+pub fn pack_dir_experimental(
+    src_dir: &Path,
+    dst: &Path,
+    opts: &PackOptions,
+    mut scanner: impl FnMut(&Path, ChunkParams, &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()>,
+) -> Result<PackSummary> {
+    pack_dir_with(src_dir, dst, opts, |abs, params, emit| {
+        let expected = fs::metadata(abs).map_err(|e| Error::io(abs, e))?.len();
+        let mut size = 0u64;
+        let mut previous = None;
+        scanner(abs, params, &mut |piece| {
+            if piece.is_empty()
+                || piece.len() > params.max as usize
+                || previous.is_some_and(|n| n < params.min as usize)
+            {
+                return Err(Error::BadChunkParams("frontière expérimentale invalide"));
+            }
+            size = size
+                .checked_add(piece.len() as u64)
+                .ok_or(Error::BadChunkParams("taille expérimentale excessive"))?;
+            if size > expected {
+                return Err(Error::BadChunkParams("couverture expérimentale excessive"));
+            }
+            previous = Some(piece.len());
+            emit(piece)
+        })?;
+        if size != expected {
+            return Err(Error::BadChunkParams("couverture expérimentale incomplète"));
+        }
+        Ok(())
+    })
+}
+
+fn pack_dir_with(
+    src_dir: &Path,
+    dst: &Path,
+    opts: &PackOptions,
+    mut scanner: impl FnMut(&Path, ChunkParams, &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()>,
+) -> Result<PackSummary> {
     opts.chunk.validate()?;
     opts.parity.validate()?;
     let tmp = tmp_path(dst);
@@ -101,7 +156,7 @@ pub fn pack_dir(src_dir: &Path, dst: &Path, opts: &PackOptions) -> Result<PackSu
         .truncate(true)
         .open(&tmp)
         .map_err(|e| Error::io(&tmp, e))?;
-    match write_archive(&paths, out, &tmp, opts) {
+    match write_archive(&paths, out, &tmp, opts, &mut scanner) {
         Ok(summary) => {
             // Le temporaire est fermé (et sa vue mmap libérée, I-001) avant le
             // renommage, qui remplace `dst` d'un seul coup.
@@ -155,6 +210,7 @@ fn write_archive(
     out: fs::File,
     dst: &Path,
     opts: &PackOptions,
+    scanner: &mut impl FnMut(&Path, ChunkParams, &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()>,
 ) -> Result<PackSummary> {
     let mut w = BufWriter::new(out);
 
@@ -180,15 +236,10 @@ fn write_archive(
     let mut total_refs: u64 = 0;
 
     for (rel, abs) in paths {
-        // Lecture en flux : un seul morceau (au plus `chunk.max` octets) en
-        // mémoire, quelle que soit la taille du fichier.
-        let file = fs::File::open(abs).map_err(|e| Error::io(abs, e))?;
         let mut size = 0u64;
         let mut refs = Vec::new();
         let mut leaves = Vec::new();
-        for piece in chunk::split_reader(file, opts.chunk) {
-            let piece = piece.map_err(|e| Error::io(abs, e))?;
-            let slice = piece.as_slice();
+        scanner(abs, opts.chunk, &mut |slice| {
             size += slice.len() as u64;
             let hash = merkle::chunk_id(slice);
             let idx = match by_hash.get(&hash) {
@@ -210,7 +261,8 @@ fn write_archive(
             };
             refs.push(idx);
             leaves.push(hash);
-        }
+            Ok(())
+        })?;
         input_bytes += size;
         total_refs += refs.len() as u64;
         files.push(FileRecord {
