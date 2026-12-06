@@ -44,3 +44,11 @@ class RankedEvidenceTests(unittest.TestCase):
                 o["logical_reused_bytes"] = 1
         with self.assertRaises(AssertionError):
             verify(doc)
+
+    def test_optimized_fallback_divergence(self):
+        doc = fixture()
+        for o in doc['results'][0]['observations']:
+            if o['algorithm'] == 'tholoscdc-ranked-r4-optimized':
+                o['logical_reused_bytes'] = 1
+        with self.assertRaises(AssertionError):
+            verify(doc)

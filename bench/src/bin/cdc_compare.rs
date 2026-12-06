@@ -185,11 +185,7 @@ fn fallback<const MODE: u8>(data: &[u8], min: usize, limit: usize, best: usize) 
         }
     }
     if MODE >= 4 && min >= 16 && limit >= 8192 && low_diversity(&data[limit - 8192..limit]) {
-        for pos in min..=limit {
-            if extended_score(&data[pos - 16..pos]) <= RESCUE_THRESHOLD {
-                return pos;
-            }
-        }
+        return rescue_scalar(data, min, limit, RESCUE_THRESHOLD).unwrap_or(best);
     }
     best
 }
@@ -336,10 +332,164 @@ unsafe fn ranked_cut_avx2<const MODE: u8>(
         }
     }
     if data.len() > max {
+        if MODE == 5 {
+            // SAFETY: mêmes bornes et capacité AVX2 que cette fonction.
+            return unsafe { fallback_optimized(data, min, limit, best) };
+        }
         fallback::<MODE>(data, min, limit, best)
     } else {
         limit
     }
+}
+
+// Optimisation de la rotation : les indices restent dans [0, 2*n).
+fn least_rotation_fast(motif: &[u8]) -> usize {
+    let n = motif.len();
+    let (mut i, mut j, mut k) = (0, 1, 0);
+    while i < n && j < n && k < n {
+        let a = i + k;
+        let b = j + k;
+        let a = if a >= n { a - n } else { a };
+        let b = if b >= n { b - n } else { b };
+        match motif[a].cmp(&motif[b]) {
+            std::cmp::Ordering::Equal => k += 1,
+            std::cmp::Ordering::Greater => {
+                i += k + 1;
+                if i == j {
+                    i += 1;
+                }
+                k = 0;
+            }
+            std::cmp::Ordering::Less => {
+                j += k + 1;
+                if i == j {
+                    j += 1;
+                }
+                k = 0;
+            }
+        }
+    }
+    i.min(j)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn periodic_fallback_avx2(data: &[u8], min: usize, limit: usize) -> Option<usize> {
+    use std::arch::x86_64::*;
+
+    let start = limit.checked_sub(8192)?;
+    let sample = data.get(start..limit)?;
+    let prefix = &sample[..8];
+    let first = _mm256_set1_epi8(sample[0] as i8);
+    let mut candidates = 0;
+    for base in (1..=4096).step_by(32) {
+        // SAFETY: base <= 4065, sample a exactement 8192 octets.
+        let v = unsafe { _mm256_loadu_si256(sample.as_ptr().add(base).cast::<__m256i>()) };
+        let mut hits = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, first)) as u32;
+        while hits != 0 {
+            let p = base + hits.trailing_zeros() as usize;
+            hits &= hits - 1;
+            if &sample[p..p + 8] != prefix {
+                continue;
+            }
+            candidates += 1;
+            if sample[p..] == sample[..8192 - p] {
+                let shift = least_rotation_fast(&sample[..p]);
+                let cut = limit - (8192 - shift) % p;
+                return (cut >= min).then_some(cut);
+            }
+            if candidates == 8 {
+                return None;
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn vector_mix(mut x: std::arch::x86_64::__m256i) -> std::arch::x86_64::__m256i {
+    use std::arch::x86_64::*;
+    x = _mm256_xor_si256(x, _mm256_srli_epi32::<16>(x));
+    x = _mm256_mullo_epi32(x, _mm256_set1_epi32(0x85eb_ca6bu32 as i32));
+    x = _mm256_xor_si256(x, _mm256_srli_epi32::<13>(x));
+    x = _mm256_mullo_epi32(x, _mm256_set1_epi32(0xc2b2_ae35u32 as i32));
+    _mm256_xor_si256(x, _mm256_srli_epi32::<16>(x))
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn vector_score(ptr: *const u8) -> std::arch::x86_64::__m256i {
+    use std::arch::x86_64::*;
+    let mask_a = _mm256_setr_epi8(
+        0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6, 4, 5, 6, 7, 5, 6, 7, 8, 6, 7, 8, 9, 7, 8,
+        9, 10,
+    );
+    let mask_b = _mm256_add_epi8(mask_a, _mm256_set1_epi8(4));
+    // SAFETY: l'appelant garantit 16 octets lisibles à ptr.
+    let raw = unsafe { _mm_loadu_si128(ptr.cast::<__m128i>()) };
+    let v = _mm256_broadcastsi128_si256(raw);
+    let a = _mm256_shuffle_epi8(v, mask_a);
+    let b = _mm256_shuffle_epi8(v, mask_b);
+    let rotated = _mm256_or_si256(_mm256_slli_epi32::<13>(b), _mm256_srli_epi32::<19>(b));
+    vector_mix(_mm256_add_epi32(
+        _mm256_xor_si256(a, rotated),
+        _mm256_set1_epi32(0x9e37_79b9u32 as i32),
+    ))
+}
+
+fn rescue_scalar(data: &[u8], min: usize, limit: usize, threshold: u32) -> Option<usize> {
+    (min..=limit).find(|&pos| extended_score(&data[pos - 16..pos]) <= threshold)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn rescue_avx2(data: &[u8], min: usize, limit: usize, threshold: u32) -> Option<usize> {
+    use std::arch::x86_64::*;
+
+    let mut pos = min;
+    if pos <= limit && limit - pos >= 7 && data.len() - pos >= 8 {
+        // SAFETY: min >= 16 ; la première lecture se termine à pos.
+        let mut left = unsafe { vector_score(data.as_ptr().add(pos - 16)) };
+        let th = _mm256_set1_epi32(threshold as i32);
+        while pos <= limit && limit - pos >= 7 && data.len() - pos >= 8 {
+            // SAFETY: la garde garantit pos+8 <= data.len().
+            let right = unsafe { vector_score(data.as_ptr().add(pos - 8)) };
+            let rotated = _mm256_or_si256(
+                _mm256_slli_epi32::<7>(right),
+                _mm256_srli_epi32::<25>(right),
+            );
+            let x = vector_mix(_mm256_xor_si256(
+                _mm256_xor_si256(left, rotated),
+                _mm256_set1_epi32(0x243f_6a88),
+            ));
+            let hits = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(
+                _mm256_min_epu32(x, th),
+                x,
+            ))) as u32;
+            if hits != 0 {
+                return Some(pos + hits.trailing_zeros() as usize);
+            }
+            // Les huit scores de droite deviennent ceux de gauche du lot suivant.
+            left = right;
+            pos += 8;
+        }
+    }
+    rescue_scalar(data, pos, limit, threshold)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn fallback_optimized(data: &[u8], min: usize, limit: usize, best: usize) -> usize {
+    // SAFETY: appel depuis ranked_cut_avx2, AVX2 disponible.
+    if let Some(cut) = unsafe { periodic_fallback_avx2(data, min, limit) } {
+        return cut;
+    }
+    if min >= 16 && limit >= 8192 && low_diversity(&data[limit - 8192..limit]) {
+        // SAFETY: min >= 16, limit <= data.len(), AVX2 disponible.
+        return unsafe { rescue_avx2(data, min, limit, RESCUE_THRESHOLD) }.unwrap_or(best);
+    }
+    best
 }
 
 fn ranked_backend() -> &'static str {
@@ -571,6 +721,7 @@ enum Algorithm {
     RankedR3Accelerated,
     RankedR4,
     RankedR4Accelerated,
+    RankedR4Optimized,
 }
 
 impl Algorithm {
@@ -586,6 +737,7 @@ impl Algorithm {
             Self::RankedR3Accelerated => "tholoscdc-ranked-r3-accelerated",
             Self::RankedR4 => "tholoscdc-ranked-r4",
             Self::RankedR4Accelerated => "tholoscdc-ranked-r4-accelerated",
+            Self::RankedR4Optimized => "tholoscdc-ranked-r4-optimized",
         }
     }
 
@@ -604,6 +756,7 @@ impl Algorithm {
             Self::RankedR3Accelerated => ranked_accelerated::<3>(bytes, p),
             Self::RankedR4 => ranked_ranges::<4>(bytes, p, RANKED_THRESHOLD, true),
             Self::RankedR4Accelerated => ranked_accelerated::<4>(bytes, p),
+            Self::RankedR4Optimized => ranked_accelerated::<5>(bytes, p),
         }
     }
 }
@@ -703,7 +856,7 @@ fn summarize(
 
 const ALGORITHMS: [Algorithm; 3] = [Algorithm::Fixed, Algorithm::FastCdc, Algorithm::SeqScalar];
 
-const RANKED_ALGORITHMS: [Algorithm; 10] = [
+const RANKED_ALGORITHMS: [Algorithm; 11] = [
     Algorithm::Fixed,
     Algorithm::FastCdc,
     Algorithm::SeqScalar,
@@ -714,6 +867,7 @@ const RANKED_ALGORITHMS: [Algorithm; 10] = [
     Algorithm::RankedR3Accelerated,
     Algorithm::RankedR4,
     Algorithm::RankedR4Accelerated,
+    Algorithm::RankedR4Optimized,
 ];
 
 fn compare(
@@ -727,7 +881,7 @@ fn compare(
         validate_ranges(ranges, bytes.len(), p)?;
     }
     if algorithms.len() == RANKED_ALGORITHMS.len() {
-        for (scalar, accelerated) in [(4, 5), (6, 7), (8, 9)] {
+        for (scalar, accelerated) in [(4, 5), (6, 7), (8, 9), (8, 10)] {
             if expected[scalar] != expected[accelerated] {
                 bail!("divergence scalaire / accéléré");
             }
@@ -1018,6 +1172,71 @@ mod tests {
         );
         assert_eq!(ranked_accelerated::<4>(&data, p), ranges);
         validate_ranges(&ranges, data.len(), p).unwrap();
+    }
+
+    #[test]
+    fn optimized_fallbacks_match_scalar() {
+        let mut rng = 61204u64;
+        for kind in 0..5 {
+            for n in 16..=1024 {
+                let bytes: Vec<u8> = (0..n)
+                    .map(|i| {
+                        rng ^= rng << 13;
+                        rng ^= rng >> 7;
+                        rng ^= rng << 17;
+                        match kind {
+                            0 => 0,
+                            1 => (i % 17) as u8,
+                            2 => (rng % 4) as u8,
+                            3 => rng as u8,
+                            _ => 170,
+                        }
+                    })
+                    .collect();
+                #[cfg(target_arch = "x86_64")]
+                if std::is_x86_feature_detected!("avx2") {
+                    for min in [16, 17, 32, 64, 128] {
+                        for limit in [127, 128, 255, 256, 511, 512, 513, 1024] {
+                            if min > limit || limit > n {
+                                continue;
+                            }
+                            for threshold in [0, RESCUE_THRESHOLD, 0x0100_0000, u32::MAX] {
+                                // SAFETY: bornes vérifiées et AVX2 détecté.
+                                let got = unsafe { rescue_avx2(&bytes, min, limit, threshold) };
+                                assert_eq!(got, rescue_scalar(&bytes, min, limit, threshold));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for period in 1..=4096 {
+            for kind in 0..3 {
+                let motif: Vec<u8> = (0..period)
+                    .map(|_| {
+                        rng ^= rng << 13;
+                        rng ^= rng >> 7;
+                        rng ^= rng << 17;
+                        match kind {
+                            0 => rng as u8,
+                            1 => (rng % 4) as u8,
+                            _ => 1,
+                        }
+                    })
+                    .collect();
+                assert_eq!(least_rotation_fast(&motif), least_rotation(&motif));
+                let mut bytes: Vec<u8> = motif.iter().copied().cycle().take(8192).collect();
+                for _ in 0..2 {
+                    #[cfg(target_arch = "x86_64")]
+                    if std::is_x86_feature_detected!("avx2") {
+                        // SAFETY: AVX2 détecté, échantillon de 8192 octets.
+                        let got = unsafe { periodic_fallback_avx2(&bytes, 16, 8192) };
+                        assert_eq!(got, periodic_fallback(&bytes, 16, 8192));
+                    }
+                    bytes[(rng as usize) % 8192] ^= 127;
+                }
+            }
+        }
     }
 
     #[test]
