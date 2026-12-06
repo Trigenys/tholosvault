@@ -31,7 +31,11 @@ impl Method {
     }
 }
 
-pub(super) fn scan(path: &Path, method: Method, mut emit: impl FnMut(u64, &[u8]) -> Result<()>) -> Result<()> {
+pub(super) fn scan(
+    path: &Path,
+    method: Method,
+    mut emit: impl FnMut(u64, &[u8]) -> Result<()>,
+) -> Result<()> {
     let source = File::open(path)?;
     let p = ChunkParams::default();
     match method {
