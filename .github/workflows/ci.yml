@@ -166,6 +166,10 @@ jobs:
         run: |
           python bench/tools/measure_zstd_hybrid.py --recipes bench/results/live-ci/recipes-cdc.json --out bench/results/live-ci/zstd-hybrid-cdc.json
           python bench/tools/measure_zstd_hybrid.py --recipes bench/results/live-ci/recipes-core.json --out bench/results/live-ci/zstd-hybrid-core.json
+      - name: Comparaison native des positions et checkpoints
+        run: |
+          cargo run -p vault-bench --bin checkpoint_bench --release --locked --quiet -- --source bench/results/live-ci/cdc-corpus/cdc-v1/ci --out bench/results/live-ci/checkpoint-native.json
+          python bench/tools/verify_checkpoint_native.py bench/results/live-ci/checkpoint-native.json
       - name: Sources SeqCDC universitaires épinglées
         if: matrix.os == 'ubuntu-latest'
         uses: actions/checkout@v4
@@ -209,5 +213,6 @@ jobs:
             bench/results/live-ci/adaptive-index-core.json
             bench/results/live-ci/zstd-hybrid-cdc.json
             bench/results/live-ci/zstd-hybrid-core.json
+            bench/results/live-ci/checkpoint-native.json
             bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json
           if-no-files-found: error
