@@ -17,11 +17,10 @@ fn build(src: &Path, dst: &Path, opts: &PackOptions, ranked: bool) -> Result<Pac
         dst,
         opts,
         |path, params, emit| {
-            let source = fs::File::open(path)
-                .map_err(|e| vault_core::Error::Io {
-                    path: path.to_path_buf(),
-                    source: e,
-                })?;
+            let source = fs::File::open(path).map_err(|e| vault_core::Error::Io {
+                path: path.to_path_buf(),
+                source: e,
+            })?;
             ranked_stream(source, params, true, |_, bytes| {
                 emit(bytes)?;
                 Ok(())
@@ -46,7 +45,11 @@ fn inventory(src: &Path, dir: &Path, rows: &mut Vec<(String, String, u64)>) -> R
                 .context("chemin non UTF-8")?
                 .replace('\\', "/");
             let bytes = fs::read(&path)?;
-            rows.push((name, blake3::hash(&bytes).to_hex().to_string(), bytes.len() as u64));
+            rows.push((
+                name,
+                blake3::hash(&bytes).to_hex().to_string(),
+                bytes.len() as u64,
+            ));
         }
     }
     Ok(())
@@ -196,6 +199,30 @@ pub(super) fn run(manifest_path: &Path, out: &Path, real_source: Option<&Path>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_scanner_preserves_previous_archive() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("file"), vec![7; 524289]).unwrap();
+        let dst = tmp.path().join("valid.tholos");
+        let opts = PackOptions::default();
+        pack_dir(&src, &dst, &opts).unwrap();
+        let before = fs::read(&dst).unwrap();
+        let result = vault_core::writer::pack_dir_experimental(&src, &dst, &opts, |_, _, _| {
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&dst).unwrap(), before);
+        assert!(!vault_core::writer::tmp_path(&dst).exists());
+        let result = vault_core::writer::pack_dir_experimental(&src, &dst, &opts, |_, _, emit| {
+            emit(&[])?;
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&dst).unwrap(), before);
+    }
 
     #[test]
     fn full_archive_roundtrip() {

@@ -48,3 +48,8 @@ mesures mémoire et débit dédiées, qualification réparation et
 lecture partielle. Avant adoption, ADR TV-RD-030 et décision
 explicite sur l'identifiant du profil. Ne pas changer le moteur
 de production par défaut.
+
+Tests de la feature explicitement exécutés dans le job de banc :
+roundtrip complet et conservation de l'archive précédente en cas
+de scanner vide ou couverture incomplète. Les résultats restent
+à obtenir en CI ; la feature n'est pas activée par défaut.
