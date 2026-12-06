@@ -1,0 +1,21 @@
+#include <immintrin.h>
+#include <cstdint>
+#include <cstring>
+#include <algorithm>
+#include <vector>
+#include <random>
+#include <chrono>
+#include <cassert>
+#include <iostream>
+using U=uint32_t;using B=uint8_t;using S=size_t;
+U mix(U x){x^=x>>16;x*=0x85ebca6bu;x^=x>>13;x*=0xc2b2ae35u;return x^(x>>16);}
+U score(const B*p){U a,b;memcpy(&a,p,4);memcpy(&b,p+4,4);return mix((a^((b<<13)|(b>>19)))+0x9e3779b9u);}
+U ext(const B*p){U b=score(p+8);return mix(score(p)^((b<<7)|(b>>25))^0x243f6a88u);}
+__attribute__((noinline)) S scan(const B*d,S lo,S hi,U th){for(S p=lo;p<=hi;p++)if(ext(d+p-16)<=th)return p;return 0;}
+#define AVX __attribute__((target("avx2")))
+AVX __m256i vmix(__m256i x){x=_mm256_xor_si256(x,_mm256_srli_epi32(x,16));x=_mm256_mullo_epi32(x,_mm256_set1_epi32(0x85ebca6bu));x=_mm256_xor_si256(x,_mm256_srli_epi32(x,13));x=_mm256_mullo_epi32(x,_mm256_set1_epi32(0xc2b2ae35u));return _mm256_xor_si256(x,_mm256_srli_epi32(x,16));}
+AVX __m256i vscores(const B*d){auto ma=_mm256_setr_epi8(0,1,2,3,1,2,3,4,2,3,4,5,3,4,5,6,4,5,6,7,5,6,7,8,6,7,8,9,7,8,9,10);auto mb=_mm256_add_epi8(ma,_mm256_set1_epi8(4));auto v=_mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i*)d));auto a=_mm256_shuffle_epi8(v,ma),b=_mm256_shuffle_epi8(v,mb);return vmix(_mm256_add_epi32(_mm256_xor_si256(a,_mm256_or_si256(_mm256_slli_epi32(b,13),_mm256_srli_epi32(b,19))),_mm256_set1_epi32(0x9e3779b9u)));}
+AVX __attribute__((noinline)) S vscan(const B*d,S n,S lo,S hi,U th){S p=lo;auto t=_mm256_set1_epi32(th);if(p<=hi && hi-p>=7 && n-p>=8){auto left=vscores(d+p-16);while(p<=hi && hi-p>=7 && n-p>=8){auto right=vscores(d+p-8);auto x=vmix(_mm256_xor_si256(_mm256_xor_si256(left,_mm256_or_si256(_mm256_slli_epi32(right,7),_mm256_srli_epi32(right,25))),_mm256_set1_epi32(0x243f6a88)));unsigned hits=_mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(_mm256_min_epu32(x,t),x)));if(hits)return p+__builtin_ctz(hits);left=right;p+=8;}}return scan(d,p,hi,th);}
+__attribute__((noinline)) S period(const B*d){int count=0;for(S p=1;p<=4096;p++){if(memcmp(d,d+p,8))continue;if(!memcmp(d,d+p,8192-p))return p;if(++count==8)break;}return 0;}
+AVX __attribute__((noinline)) S vperiod(const B*d){int count=0;auto first=_mm256_set1_epi8(d[0]);for(S p=1;p<=4096;p+=32){auto v=_mm256_loadu_si256((const __m256i*)(d+p));unsigned mask=_mm256_movemask_epi8(_mm256_cmpeq_epi8(v,first));while(mask){S q=p+__builtin_ctz(mask);mask&=mask-1;if(memcmp(d,d+q,8))continue;if(!memcmp(d,d+q,8192-q))return q;if(++count==8)return 0;}}return 0;}
+int main(){if(!__builtin_cpu_supports("avx2"))return 2;std::mt19937 r(61231);std::vector<B>d(8192);S checks=0,pc=0;for(int k=0;k<5;k++)for(S n=16;n<=1024;n++){for(S i=0;i<n;i++)d[i]=k==0?0:k==1?170:k==2?i%17:k==3?r()%4:r()%256;for(S lo:{16,17,64,127})for(S hi:{127,128,255,256,511,512,513,1024})if(lo<=hi&&hi<=n)for(U th:{0u,38967u,0x01000000u,0xffffffffu}){assert(scan(d.data(),lo,hi,th)==vscan(d.data(),n,lo,hi,th));checks++;}}for(int k=0;k<6;k++)for(int rep=0;rep<1000;rep++){S p=k==0?1:k==1?17:k==2?4096:k==3?1+r()%4096:8192;for(S i=0;i<p;i++)d[i]=k==4?r()%4:r()%256;for(S i=p;i<d.size();i++)d[i]=d[i%p];if(k==5)d[r()%d.size()]^=1;assert(period(d.data())==vperiod(d.data()));pc++;}std::cout<<"scan checks "<<checks<<" period checks "<<pc<<"\n";d.resize(16*1024*1024);for(auto &x:d)x=r()%4;volatile S sink=0;for(int k=0;k<2;k++){std::vector<double>t;for(int rep=0;rep<7;rep++){auto a=std::chrono::steady_clock::now();for(S p=0;p+262145<=d.size();p+=262144)sink=sink+(k?vscan(d.data()+p,d.size()-p,65536,262144,38967):scan(d.data()+p,65536,262144,38967));t.push_back(std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-a).count());}std::sort(t.begin(),t.end());std::cout<<"rescue "<<k<<" us "<<t[3]<<"\n";}d.resize(8192);for(S i=0;i<4096;i++)d[i]=r()%256;std::copy_n(d.begin(),4096,d.begin()+4096);for(int k=0;k<2;k++){std::vector<double>t;for(int rep=0;rep<7;rep++){auto a=std::chrono::steady_clock::now();for(int i=0;i<10000;i++){d[1]=d[4097]=i%256;sink=sink+(k?vperiod(d.data()):period(d.data()));}t.push_back(std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-a).count());}std::sort(t.begin(),t.end());std::cout<<"period "<<k<<" us "<<t[3]<<"\n";}std::cout<<sink<<"\n";}
