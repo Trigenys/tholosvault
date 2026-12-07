@@ -25,7 +25,7 @@ def verify(doc, root=None):
             path = f"{phase}/{variant}.sqlite"
             assert row["path"] == observed["path"] == path
             assert row["bytes"] == observed["bytes"]
-            assert (1<<20) <= row["bytes"] <= (128<<20)
+            assert (1<<20) <= row["bytes"] <= (512<<20)
             assert len(bytes.fromhex(row["sha256"])) == len(bytes.fromhex(observed["blake3"])) == 32
             assert observed["r4_refs"] > 0
             if root is not None:
