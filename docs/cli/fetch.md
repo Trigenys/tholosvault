@@ -47,5 +47,10 @@ tholos fetch /media/usb/jeux.vault --plan
 | `lecture refusée sur …` | droits du fichier ou du partage | corriger les droits ou l'utilisateur |
 | `morceau N rejeté (BLAKE3)` puis échec | la source elle-même est abîmée | `tholos verify` puis `tholos repair` sur la source, ou une autre source |
 
-Options communes (`--connections`, `--limit`, `--no-parity`, `--plan`, `--restart`, `--quiet`) : voir
-`tholos fetch --help`.
+Options communes (`--connections`, `--limit`, `--no-parity`, `--request-gap`, `--plan`, `--restart`,
+`--quiet`) : voir `tholos fetch --help`.
+
+`--request-gap 64k` : à la reprise, deux unités manquantes séparées d'au plus 64 Kio partent dans une
+seule requête. Les unités déjà vérifiées comprises dans le trou sont relues puis ignorées : on échange au
+plus 64 Kio contre une requête évitée. Désactivé par défaut, pour tenir l'invariant « aucun octet vérifié
+retéléchargé » (ADR-0005). Règle et mesure : `docs/recherche/mesure-requetes.md`.
