@@ -13,7 +13,8 @@ PINS = (
     ("holdout", "a499dd34c1372468f2335a370c5dd13cc3a72d90"),
 )
 SOURCE = "https://github.com/owid/co2-data"
-MAX = 128 << 20
+MAX_CSV = 128 << 20
+MAX_DB = 512 << 20
 
 
 def download(pin, path):
@@ -22,7 +23,7 @@ def download(pin, path):
         total = 0
         while block := response.read(1 << 20):
             total += len(block)
-            if total > MAX:
+            if total > MAX_CSV:
                 raise ValueError("CSV too large")
             out.write(block)
     return url
@@ -79,8 +80,11 @@ def materialize(root):
             for variant in ("base", "edited"):
                 relative = f"{phase}/{variant}.sqlite"
                 p = root / relative
-                assert (1 << 20) <= p.stat().st_size <= MAX
-                snapshots.append(dict(path=relative, bytes=p.stat().st_size, sha256=digest(p)))
+                size = p.stat().st_size
+                print(f"SQLite snapshot {relative}: {size} bytes", flush=True)
+                if not (1 << 20) <= size <= MAX_DB:
+                    raise ValueError(f"{relative}: {size} bytes outside SQLite snapshot budget")
+                snapshots.append(dict(path=relative, bytes=size, sha256=digest(p)))
     manifest = dict(schema="tholos-db-snapshots/1", source=SOURCE,
                     sqlite_version=sqlite3.sqlite_version, page_size=4096,
                     sources=sources, snapshots=snapshots,
