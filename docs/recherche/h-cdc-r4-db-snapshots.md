@@ -20,7 +20,10 @@ pas indépendance absolue. Charge construite, pas sauvegardes de
 production authentiques, pas de WAL ni de workload concurrent.
 SHA256 CSV et DB, version SQLite, nombre de lignes et modifications
 enregistrés. Integrity check, nombre de lignes, review, hashes.
-1..128 Mio par DB ; échec explicite si hors bornes ou réseau absent.
+CSV plafonné à 128 Mio ; DB 1..512 Mio (budget expérimental distinct).
+Taille de chaque snapshot journalisée avant validation. Échec explicite
+si hors bornes ou réseau absent. Le plafond DB est provisoire ;
+la CI doit confirmer les tailles effectives.
 
 Même grille FastCDC et R4 figé, même writer et parité, trois
 répétitions, 18 constructions par OS prévues. Critère 5 % train et
