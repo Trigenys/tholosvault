@@ -530,7 +530,7 @@ pub(super) fn database_snapshots(manifest_path: &Path, out: &Path) -> Result<()>
         }
         let path = root.join(relative);
         let len = fs::metadata(&path)?.len();
-        if !((1u64 << 20)..=(128u64 << 20)).contains(&len) || entry["bytes"].as_u64() != Some(len) {
+        if !((1u64 << 20)..=(512u64 << 20)).contains(&len) || entry["bytes"].as_u64() != Some(len) {
             bail!("taille DB inattendue");
         }
         let mut hash = blake3::Hasher::new();
