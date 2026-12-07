@@ -291,6 +291,25 @@ impl Archive {
         read_chunk_raw(&self.map, c, index)
     }
 
+    /// Octets stockés (frame compressée) d'un morceau, sans décompression ni
+    /// vérification : base des hachages de frame du manifeste sidecar.
+    pub fn chunk_frame(&self, index: u32) -> Result<&[u8]> {
+        let c = self
+            .chunks
+            .get(index as usize)
+            .ok_or_else(|| Error::MalformedSection {
+                section: "index morceaux",
+                detail: format!("indice {index} hors table"),
+            })?;
+        let start = c.offset as usize;
+        self.map
+            .get(start..start.saturating_add(c.compressed_len as usize))
+            .ok_or_else(|| Error::MalformedSection {
+                section: "index morceaux",
+                detail: format!("frame {index} hors de l'archive"),
+            })
+    }
+
     /// Indice d'un fichier dans [`Archive::files`] : identifiant stable pour
     /// enchaîner des lectures par plage sans refaire la recherche.
     pub fn find_index(&self, path: &str) -> Option<usize> {

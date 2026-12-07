@@ -73,8 +73,8 @@ Le banc consommateur release a comparé ZIP32, lecture Tholos par objet, batch e
 
 ## Démarrer
 
-Prérequis : Rust stable (voir `rust-toolchain.toml`). Version minimale (MSRV) : 1.80 pour `vault-core`,
-1.85 pour `vault-cli`, `vault-mount`, `vault-fetch`, `vault-fetch-http` et `vault-api`.
+Prérequis : Rust stable (voir `rust-toolchain.toml`). Version minimale (MSRV) : 1.87 pour tout
+le workspace (`fastcdc` 5.0 et `blake3` 1.8 l'imposent au cœur ; voir `docs/format/identite-et-manifeste.md`).
 
 ```bash
 cargo build --release -p vault-cli

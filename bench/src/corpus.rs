@@ -286,7 +286,7 @@ pub fn gen_dup(seed: u64, base_bytes: u64, rate_pct: u64) -> DupCorpus {
         // k pair : copie exacte de n'importe quel fichier ; k impair : copie
         // éditée d'un binaire. Seuls les fichiers qui tiennent dans le budget
         // restant sont candidats ; sinon un fichier de code (≤ 64 KiB) complète.
-        let from = if k % 2 == 0 { 0 } else { n_code };
+        let from = if k.is_multiple_of(2) { 0 } else { n_code };
         let fitting: Vec<usize> = (from..files.len())
             .filter(|&i| files[i].1.len() as u64 <= remaining)
             .collect();

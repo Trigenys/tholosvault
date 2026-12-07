@@ -73,6 +73,22 @@ jobs:
         run: cargo test -p vault-mount --features winfsp --test winfsp_mount --quiet -- --ignored
       - run: cargo build --workspace --exclude vault-desktop --release --quiet
 
+  # MSRV déclarée (`[workspace.package] rust-version`) vérifiée sur le verrou du dépôt.
+  # Doit rester égale à cette déclaration ; voir docs/format/identite-et-manifeste.md § 5.
+  msrv:
+    name: rust (MSRV 1.87)
+    needs: impact
+    if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'rust') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.87
+      - name: La déclaration correspond au job
+        run: grep -qx 'rust-version = "1.87"' Cargo.toml
+      - run: cargo test -p vault-core --locked --quiet
+
   desktop:
     name: desktop (${{ matrix.os }})
     needs: impact

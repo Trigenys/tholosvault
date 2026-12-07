@@ -44,7 +44,7 @@ fn base(kind: &str, seed: u64, len: usize) -> Result<Vec<u8>> {
         "random" => rng.fill(&mut data),
         "mixed" => {
             for (i, region) in data.chunks_mut(64 * 1024).enumerate() {
-                if i % 2 == 0 {
+                if i.is_multiple_of(2) {
                     region.fill(0);
                 } else {
                     rng.fill(region);

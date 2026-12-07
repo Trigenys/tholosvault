@@ -5,8 +5,7 @@ description = "CLI tholos : pack, list, info, diff, verify, repair, extract, cat
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-# vault-mount (fuser 0.18) impose 1.85 ; voir crates/vault-mount/README.md.
-rust-version = "1.85"
+rust-version.workspace = true
 build = "build.rs"
 
 # Chaque adaptateur est inerte hors de son OS (dépendance sous cfg dans
