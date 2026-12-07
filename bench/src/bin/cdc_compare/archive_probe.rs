@@ -500,6 +500,116 @@ pub(super) fn real_versions(manifest_path: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn database_snapshots(manifest_path: &Path, out: &Path) -> Result<()> {
+    let raw = fs::read(manifest_path)?;
+    let manifest: Value = serde_json::from_slice(&raw)?;
+    if manifest["schema"] != "tholos-db-snapshots/1" {
+        bail!("manifest DB invalide");
+    }
+    let entries = manifest["snapshots"]
+        .as_array()
+        .context("snapshots absents")?;
+    let fixed = [
+        "train/base.sqlite",
+        "train/edited.sqlite",
+        "holdout/base.sqlite",
+        "holdout/edited.sqlite",
+    ];
+    if entries.len() != fixed.len() {
+        bail!("quatre snapshots attendus");
+    }
+    let root = manifest_path.parent().context("racine absente")?;
+    let p = ChunkParams::default();
+    let mut train_paths = Vec::new();
+    let mut evidence = Vec::new();
+    let mut target = 0u64;
+    let mut train_bytes = 0u64;
+    for (entry, relative) in entries.iter().zip(fixed) {
+        if entry["path"] != relative {
+            bail!("chemin DB inattendu");
+        }
+        let path = root.join(relative);
+        let len = fs::metadata(&path)?.len();
+        if !((1u64 << 20)..=(512u64 << 20)).contains(&len) || entry["bytes"].as_u64() != Some(len) {
+            bail!("taille DB inattendue");
+        }
+        let mut hash = blake3::Hasher::new();
+        let stats = ranked_stream(fs::File::open(&path)?, p, true, |_, bytes| {
+            hash.update(bytes);
+            Ok(())
+        })?;
+        if stats.bytes != len {
+            bail!("couverture de corpus invalide");
+        }
+        evidence.push(json!({
+            "path": relative,
+            "bytes": len,
+            "blake3": hash.finalize().to_hex().to_string(),
+            "r4_refs": stats.chunks,
+        }));
+        if relative.starts_with("train/") {
+            train_paths.push(path);
+            train_bytes += len;
+            target += stats.chunks;
+        }
+    }
+    let mut candidates = Vec::new();
+    for avg in (64..=256).step_by(8) {
+        let params = ChunkParams {
+            avg: avg * 1024,
+            ..p
+        };
+        let mut count = 0u64;
+        for path in &train_paths {
+            for piece in vault_core::chunk::split_reader(fs::File::open(path)?, params) {
+                piece?;
+                count += 1;
+            }
+        }
+        candidates.push((params.avg, count));
+    }
+    let selected = choose_profile(&candidates, target)?;
+    let profiles = [
+        ("fastcdc-production", p, false),
+        (
+            "fastcdc-calibrated",
+            ChunkParams { avg: selected, ..p },
+            false,
+        ),
+        ("r4-optimized", p, true),
+    ];
+    let holdout = root.join("holdout");
+    if fs::read_dir(&holdout)?.count() != 2 {
+        bail!("fichiers supplémentaires dans le holdout");
+    }
+    let tmp = tempfile::tempdir()?;
+    let result = measure_profiles(&holdout, tmp.path(), "sqlite-db-snapshots", &profiles)?;
+    fs::write(
+        out,
+        serde_json::to_string_pretty(&json!({
+            "schema": "tholos-db-archive-probe/1",
+            "source_manifest_blake3": blake3::hash(&raw).to_hex().to_string(),
+            "source_manifest": manifest,
+            "files": evidence,
+            "commit": std::env::var("GITHUB_SHA").ok(),
+            "os": std::env::consts::OS,
+            "backend": super::ranked_backend(),
+            "min": p.min,
+            "max": p.max,
+            "r4_avg": p.avg,
+            "tolerance": 0.05,
+            "train_bytes": train_bytes,
+            "train_r4_refs": target,
+            "candidates": candidates.iter().map(|(avg, refs)| json!({
+                "avg": avg, "refs": refs,
+            })).collect::<Vec<_>>(),
+            "selected_avg": selected,
+            "holdout": result,
+        }))?,
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

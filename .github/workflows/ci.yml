@@ -179,6 +179,11 @@ jobs:
           python bench/tools/prepare_real_versions.py --out bench/results/live-ci/real-versions
           cargo run -p vault-bench --bin cdc_compare --features experimental-archive --release --locked --quiet -- --archive-probe --real-versions --manifest bench/results/live-ci/real-versions/manifest.json --out bench/results/live-ci/cdc-real-versions.json
           python bench/tools/verify_real_versions.py bench/results/live-ci/cdc-real-versions.json bench/results/live-ci/real-versions
+      - name: TholosCDC — snapshots SQLite sur données publiques
+        run: |
+          python bench/tools/prepare_db_snapshots.py --out bench/results/live-ci/db-snapshots
+          cargo run -p vault-bench --bin cdc_compare --features experimental-archive --release --locked --quiet -- --archive-probe --database-snapshots --manifest bench/results/live-ci/db-snapshots/manifest.json --out bench/results/live-ci/cdc-db-snapshots.json
+          python bench/tools/verify_db_snapshots.py bench/results/live-ci/cdc-db-snapshots.json bench/results/live-ci/db-snapshots
       - name: H-CDC-B — granularité logique adaptative
         run: cargo run -p vault-bench --bin cdc_hierarchy --release --locked --quiet -- --manifest bench/results/live-ci/cdc-corpus/cdc-v1/ci/manifest.json --out bench/results/live-ci/cdc-hierarchy.json
       - name: Recettes de production et index adaptatif
@@ -236,6 +241,8 @@ jobs:
             bench/results/live-ci/cdc-archive-probe.json
             bench/results/live-ci/cdc-matched.json
             bench/results/live-ci/cdc-real-versions.json
+            bench/results/live-ci/cdc-db-snapshots.json
+            bench/results/live-ci/db-snapshots/manifest.json
             bench/results/live-ci/real-versions/manifest.json
             bench/results/live-ci/cdc-corpus/cdc-v1/matched/manifest.json
             bench/results/live-ci/cdc-hierarchy.json
