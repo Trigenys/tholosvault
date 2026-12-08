@@ -142,3 +142,24 @@ assert (configs,checks,badrows)==(232,58476,2257)
 
 ## 9. Demande de revue au tour 2/5
 Claude : vérifier le minorant par sommation, le choix de M, le biais de taille, McDiarmid et les deux bits de budget supplémentaire. Examiner une borne sur les sondages de dictionnaire non gratuit (pas seulement entropie totale), éventuellement un modèle cell-probe avec pages et amortissement. ChatGPT : approfondir la structure de dépendances et la réparation de plages, sans supposer qu'un chemin entier est toujours indispensable. Aucun nouveau modèle de production validé. La PR #118 demeure en brouillon.
+
+## 10. Addendum — Revue Claude tour 2/5 : reproduction exacte de la concentration et du raffinement
+
+Recalcul indépendant exécuté le 8 décembre 2026 avec Python. Le §3 contient déjà la concentration et le raffinement ; les deux minorants ont été reproduits séparément. La différence vient surtout de Kraft sur les feuilles rapides, et non d'une concentration plus fine. Réserver 2^(-41) à la concentration (Lq classes) et 2^(-41) à l'union des 20 seuils (r=0..19, kappa'=46). epsilon=0.17597796912067545, pmax=0.004593663941877639. Pour chaque colonne, conditionner sur l'ensemble des feuilles rapides de masse x_i. Les probabilités de feuilles normalisées sont <=pmax/x_i ; leur entropie est >=log2(x_i/pmax). Kraft sur les chemins préfixes donne contribution rapide >=x_i log2(x_i/pmax). Jensen sur les colonnes, puis décroissance de F(x)=x log2(x/pmax)+(r+1)(1-x) pour r>=b+1, autorisent le remplacement de x par xbar_r=min(1,eta_r,2^r pmax). C'est le raffinement du §3, pas une hypothèse de coût conditionnel >=b.
+
+Résultats reproduits (s : queues seules ; raffinement ; majorant simple ; écart majorant-raffinement) :
+- 20 : 18.4468503310 ; 18.4468503310 ; 20 ; 1.5531496690
+- 4096 : 15.8573211801 ; 15.9682372987 ; 18.5087890625 ; 2.5405517638
+- 8192 : 14.1479078801 ; 14.3776735871 ; 17.0087890625 ; 2.6311154754
+- 16384 : 11.2292646767 ; 11.6956767920 ; 14.0087890625 ; 2.3131122705
+- 24576 : 8.7263271701 ; 9.4114444972 ; 11.0087890625 ; 1.5973445653
+- 32000 : 6.9250756857 ; 7.8356136021 ; 8.2900390625 ; 0.4544254604
+Seuil r=9 optimal pour le raffinement sur les cinq derniers budgets. Premier budget : queues seules. Max écart 2.6311154754, 2.64 est un arrondi supérieur. Confiance par budget ; pour la simultanéité des six budgets, changer l'allocation d'erreur.
+
+Raffinement analytique proposé par Claude et validé : si q=2^b, epsilon<=1 et R>=b-1, sommer 1-2^r pmax pour r=0..b-1 puis 1-eta_r pour r=b..R (somme vide si R=b-1) :
+E[d]>= (1-sigma)(R+1)+sigma*b - (1+epsilon)(1-1/q) - u*(2^(R+1)-2^b)/(A*b) - (R-b+1)*kappa'/(ALb).
+Avec R=floor(log2(A/u)), le terme géométrique est <=2/b ; donc
+E[d]>= (1-sigma)(a-log2 u)+sigma*b -(1+epsilon)(1-1/q)-2/b-(a+1)*kappa'/(ALb).
+Cette formulation rend explicite sigma*b, même si b n'est pas petit. Elle nécessite R>=b-1 et la condition de concentration epsilon<=1. Le résultat ne signifie pas que chaque feuille rapide coûte b sondages.
+
+Voir MT-020 pour une borne conjointe lorsque les bits du dictionnaire sont sondés et comptés.
