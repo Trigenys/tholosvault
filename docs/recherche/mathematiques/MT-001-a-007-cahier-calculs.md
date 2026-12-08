@@ -113,3 +113,48 @@ Pour une partition fixée et des bases déjà payées, soient c_i coût de réf�
 - Pas de décision de changer la production. Pas de modèle entraîné. Pas de résultat de compression nouveau.
 
 Les résultats de ce cahier sont traçables par calcul, mais une démonstration interne n'est pas une revue indépendante. Le modèle Markov fournit une direction théorique précise : étudier la distribution et l'organisation des éditions, pas uniquement leur densité. Les calculs sont des conséquences de modèles, pas des mesures.
+
+
+## Annexe — contrôle numérique indépendant (exécuté)
+
+Les évaluations de Newton en JavaScript ont été recoupées dans un second environnement Python/SciPy, par résolution de la dérivée avec brentq (méthode différente). Calcul exact du coefficient binomial avec math.comb et énumération des quatre affectations du cas partagé.
+
+~~~python
+import math, itertools
+from scipy.optimize import brentq
+
+p, n, a, beta = 1e-4, 131072, 32, .01
+alpha = p*beta/(1-p)
+h = lambda x: -x*math.log2(x)-(1-x)*math.log2(1-x)
+for name, alpha0, B in [
+    ('iid', p, 1),
+    ('Markov', alpha, (1-p)/(1-alpha))
+]:
+    mu = -math.log1p(-alpha0)
+    f = lambda l: -a/l**2+B*mu*math.exp(-mu*l)
+    l = brentq(f, 1, 2/mu)
+    j = a/l+1-B*math.exp(-mu*l)
+    print(name,l,j,B*math.exp(-mu*n))
+print('exact entropy', n*(h(p)+p*math.log2(255))/8,
+      'combinatorial', math.log2(math.comb(n,13))+13*math.log2(255))
+print('Markov entropy rate',
+      ((1-p)*h(alpha)+p*h(beta)+p*math.log2(255))/8)
+print('quantile', math.ceil(math.log(.05)/math.log(.75)),
+      'sample bound', math.ceil(2*math.log(40960)/.03**2))
+print('shared cost enumeration',
+      [(i,j,6*(2-i-j)+i+j+8*bool(i+j))
+       for i,j in itertools.product((0,1),repeat=2)])
+~~~
+
+Sortie observée :
+
+~~~
+iid 582.3862605025184 0.11152430371939781 2.0292274503102803e-06
+Markov 5672.919829661134 0.011396700245151159 0.877056224211343
+exact entropy 37.232129999078126 combinatorial 292.3898411622621
+Markov entropy rate 0.00010361109698594906
+quantile 11 sample bound 23601
+shared cost enumeration [(0, 0, 12), (0, 1, 15), (1, 0, 15), (1, 1, 10)]
+~~~
+
+Ce contrôle numérique ne constitue ni une vérification formelle des preuves ni une qualification de l'algorithme.
