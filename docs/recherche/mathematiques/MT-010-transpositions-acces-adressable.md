@@ -1,0 +1,66 @@
+# MT-010 — Transpositions de blocs et delta adressable par intervalles
+
+Réponse à la revue Claude tour 2 (transmise par l'utilisateur). PR #118, suite MT-009. Résultats théoriques sur modèles explicites, contrôles combinatoires et miniature Python ; aucune qualification moteur, aucune originalité revendiquée.
+
+## 1. Précisions sur la contribution indels
+
+La formule x-S_I(j)+S_D(j) est valable uniquement dans un intervalle copié, avec sommes cumulées des éditions effectivement franchies et convention aux frontières. À l'intérieur d'une insertion, il n'existe pas de préimage dans la base. Exemple X=ABCD, insertion xy après AB, Y=ABxyCD : x=3 désigne y littéral, aucune coordonnée de X ne convient. À x=4, la correspondance est X[2]. Pour une suppression X=ABCDE -> Y=ABDE, à x=2 la suppression de C doit déjà être appliquée, source=3. Un lower_bound non précisé sur ruptures ne suffit pas, en particulier en cas de ruptures coïncidentes. Stocker des intervalles positifs de cible, distinguer COPY et LITERAL et chercher leur prédécesseur.
+
+Le chiffre 487 bits proposé n'est pas recertifié faute de convention détaillée sur longueurs, offsets, types et répertoire rank/select. Un comptage de scripts n'est pas automatiquement une borne inférieure sur les sorties distinctes. Les conclusions d'accès sont conditionnées à la disponibilité de la base par plages.
+
+## 2. Modèle pur de déplacements
+
+Indices d'octets 0..n-1, frontières 0..n, sans inversion, duplication, insertion ou suppression dans cette section. Une transposition définie par 0<=a<b<c<=n change U A B V en U B A V (A=X[a:b], B=X[b:c]). C'est exactement une opération cut-and-paste non triviale. M=C(n+1,3) triples. Si n<2, aucun déplacement possible. Au plus t déplacements : nombre de scripts S=sum_{j=0}^t M^j. Si M>1, S=(M^(t+1)-1)/(M-1). Un rang de script sur ceil(log2 S) bits suffit si n,t,X connus ; reconstruction séquentielle du script, pas garantie d'accès rapide. Si t exact, M^t. log2 S= t log2 M+O(1) pour M>=2, log2 M=3 log2 n-log2 6+log2(1-1/n²). Les sorties distinctes sont au plus S, et au plus n! permutations étiquetées ; pour un X à répétitions, au plus n! / prod_a count(a)! mots de même histogramme. Aucune égalité générale entre scripts et sorties. Borne fixe, non entropie moyenne sans distribution.
+
+## 3. Théorème de fragmentation et comptage canonique
+
+Étiqueter les octets par leurs indices de base, même si leurs valeurs coïncident. Un segment est une suite d'indices consécutifs croissants. Initialement k=1 (n>0). À chaque transposition, les trois coupures fragmentent au plus trois segments existants ; le réordonnancement ne crée pas de rupture à l'intérieur d'un fragment. Fusionner les fragments consécutifs de la base qui se retrouvent contigus dans la cible. Donc k_{j+1}<=k_j+3. Induction donne k<=min(n,3t+1). Les segments maximaux forment une partition de la base, ordonnée différemment dans la cible. La preuve concerne l'alignement étiqueté induit par le script, pas un alignement minimal retrouvé à partir des octets seuls.
+
+Pour exactement k segments maximaux, choisir k-1 coupures parmi n-1 (partition en ordre source), puis une permutation des segments qui n'a aucune adjacency ordonnée i,i+1. Sinon fusion obligatoire, contradiction avec maximalité. Réciproquement une telle permutation réalise exactement k segments. Avec E_i événement "i suivi immédiatement de i+1", fixer j de ces événements contracte j liens dans une chaîne, laissant k-j objets (même si les liens se chevauchent). Inclusion-exclusion donne A_k=sum_{j=0}^{k-1} (-1)^j C(k-1,j)(k-j)!. Chaque permutation étiquetée a une unique partition maximale, donc nombre exact de permutations à k segments = C(n-1,k-1) A_k. En particulier sum_{k=1}^n de cette expression=n!. Borne sur la boule de transpositions : U=sum_{k=1}^{min(n,3t+1)} C(n-1,k-1) A_k. Pas toutes les permutations de U sont réalisables en t mouvements. Combiner min(S,U,n!,borne multiensemble). Ce sont des majorants du nombre de cibles, pas des coûts d'index consultable.
+
+Pour t=1, sur n étiquettes distinctes, les M triples donnent M permutations distinctes : a est première position modifiée, b est étiquette apparaissant à a, c-1 est dernière position modifiée ; chaque bloc A,B non vide et les étiquettes uniques garantissent ces assertions. Donc boule rayon 1 a 1+M permutations. Pour t>1, une famille injective : prendre t fenêtres disjointes de w=floor(Nlabels/t) étiquettes uniques, w>=2 ; exactement une transposition dans chaque fenêtre, laisser le reste intact. Les choix sont indépendants combinatoirement et injectifs dans chaque fenêtre. Au moins C(w+1,3)^t cibles distinctes. Sur alphabet d'octets réel, construire une base de n=131072 octets contenant les 65536 mots de 2 octets distincts en ordre, ne déplacer que des intervalles alignés sur ces mots. t=13,w=5041. log2 lower=446.07576207394237 ; log2 S=629.3954874895333 ; log2 U=666.9062814689006. Longueur fixe optimale pour cette base particulière entre 447 et 630 bits (56..79 octets alignés). Sur base constante, une seule sortie, 0 bit si modèle et longueur connus : pas de borne inférieure positive universelle. À t fixé et alphabets étiquetés croissants, l'ordre de grandeur est t log n ; pour t croissant, la borne inférieure est de l'ordre t log(Nlabels/t) lorsque les fenêtres sont grandes. Ne pas extrapoler à tout alphabet et toute source.
+
+## 4. Accès par permutation, deux préfixes monotones
+
+Soient frontières source S=(s_0=0<...<s_k=n) et longueurs ell_i=s_{i+1}-s_i>0. Pi[j] est l'identifiant source du segment en position cible j (indices 0..k-1), une permutation. Définir T_0=0,T_{j+1}=T_j+ell_{Pi[j]}, donc T_k=n. Pour x dans [0,n), rechercher j=upper_bound(T,x)-1, alors T_j<=x<T_{j+1}. Traduction exacte phi(x)=s_{Pi[j]}+(x-T_j). Preuve : le segment cible Y[T_j:T_{j+1}] est par définition X[s_i:s_{i+1}], i=Pi[j]. Le déplacement conserve orientation et longueur. La formule inverse, pour y dans source, i=upper_bound(S,y)-1,j=Pi^{-1}(i), x=T_j+y-s_i. La représentation ne nécessite aucun script historique pour décoder.
+
+Avec accès constant à S,T et Pi (tableaux ou EF avec select), recherche binaire O(log(k+1)), traduction O(1). Avec wavelet tree équilibré sur Pi et bitvectors rank/select constants, access(j) et select(i,1)=position inverse coûtent O(log(k+1)), espace O(k log(k+1)) bits + structures ; S et T restent nécessaires pour longueurs variables, ou une structure de sommes pondérées équivalente. Pi seule ne permet pas de trouver j à partir d'une coordonnée d'octet si longueurs inégales. Une requête de q octets traversant z segments exige O(log(k+1)+z) calculs de traduction avec Pi tableau (chercher une fois et avancer j), O(log(k+1)+z log(k+1)) avec accès wavelet individuel. Ajouter O(q) pour produire les octets et les coûts de lecture base, éventuellement z requêtes non contiguës, cache, index et vérification. Pas de garantie O(log) pour la lecture complète. La wavelet tree peut aider aux requêtes inverses ou par valeurs, mais le tableau compact est un concurrent simple et souvent préférable pour petit k.
+
+Coût illustratif k=40,n=131072 : partitions source : log2 C(n-1,39)=509.1543020 bits, permutations arbitraires log2(40!)=159.1590398 bits ; canoniques log2 A_40=157.7519687 bits. Une construction consultable possible : Elias-Fano pour chacun des 39 offsets internes de S et T, univers [0,n-1], b=floor(log2(n/39))=11 ; taille brute par liste 39*11+39+floor((n-1)/2^11)=531 bits. Pi tableau 40*ceil(log2 40)=240 bits. Total brut 1302 bits (163 octets alignés ensemble), hors select, headers, K, base et intégrité. T est déterminé par S et Pi, donc son stockage est une redondance d'accès, pas information nouvelle. L'écart à la borne par scripts ne constitue pas un échec de compression : ce sont des contrats d'accès différents. Ne pas annoncer une taille wavelet réelle sans implementation. Pour k=1, traiter identité sans tableau.
+
+## 5. Unification indels, substitutions, déplacements
+
+Représenter Y comme concaténation de morceaux positifs de cible : COPY(source_start,len) ou LITERAL(payload,len). Pour une insertion, ajouter un littéral ; pour suppression, omettre la partie source correspondante ; pour substitution, remplacer par littéral ou patch local ; pour déplacement, permuter les morceaux, éventuellement après trois coupures. Les offsets cible T sont strictement croissants, contrairement à des ruptures d'édition pouvant coïncider. Les copies n'ont pas besoin d'être monotones dans la source. Pour une requête [x,x+q), trouver le morceau contenant x avec upper_bound(T,x)-1 ; pour chaque morceau rencontré, intersecter avec la requête ; si COPY lire intervalle correspondant de X, sinon lire littéral. Concaténer dans l'ordre cible. Preuve : les intersections sont disjointes, couvrent exactement la requête et chaque morceau est exact par construction. Cas q=0 : résultat vide, x==len(Y) admissible. Base connue, accessible par plages, identifiant et intégrité validés. Avec tableau de descripteurs, O(log(k+1)+z+q) opérations de contrôle et copie, hors I/O et décodage de base/littéral. Si les littéraux sont compressés monolithiquement, leur propre coût d'accès reste à borner. Pour e opérations contiguës d'insertion/suppression/substitution et t déplacements, chaque édition non-déplacement augmente le nombre de morceaux d'au plus 2 (couper et ajouter/remplacer ou supprimer), chaque déplacement d'au plus 3. k<=1+2e+3t avant fusion, si partir d'une base non vide. Pas de borne meilleure en comptant les edits octet par octet comme un seul événement sans contiguïté. Ce modèle est apparenté aux pièces de texte/relative compression ; pas une revendication de nouveauté. La construction de l'alignement à partir de X,Y n'est pas résolue par ce théorème ; la distance minimale de transpositions sur permutations est NP-difficile (Bulteau, Fertin, Rusu, 2012), ne pas supposer que retrouver le script optimal est facile.
+
+## 6. Contrôles numériques réellement exécutés (Python)
+
+- Calcul exact math.comb/math.factorial du majorant S, U, A_k et du minorant (puis math.log2).
+- Énumération exhaustive permutations étiquetées n=1..7 ; toutes les classes de k concordent avec C(n-1,k-1)*A_k. Pour n=7 : [1,6,45,220,795,1854,2119], somme 5040.
+- BFS des boules de transpositions n=3..7, t=1,2. Pour n=7 : 57 et 827 cibles respectivement ; toutes vérifient k<=3t+1. Nombre de voisins t=1 exactement C(n+1,3) dans chaque n testé.
+- Vérification des translations sur toutes les permutations de quatre longueurs inégales [2,5,1,3] : 264 coordonnées.
+- Test miniature des morceaux COPY/LITERAL : 1000 traces déterministes (graine 921), base de 16 octets, huit opérations aléatoires (transposition, insertion de 2 octets, suppression de jusqu'à 2 octets, substitution d'un octet). Reconstruction par descripteurs de provenance connus (pas découverte d'alignement) ; 165339 intervalles de lecture, dont vides et frontières, comparés à la cible exacte, tous conformes. Aucun test de performance, de codec ou de wavelet tree réel.
+
+Reproduction du comptage :
+~~~python
+import itertools, math
+A=lambda k:sum((-1)**j*math.comb(k-1,j)*math.factorial(k-j) for j in range(k))
+for n in range(1,8):
+    counts=[0]*(n+1)
+    for pi in itertools.permutations(range(n)):
+        counts[1+sum(b!=a+1 for a,b in zip(pi,pi[1:]))]+=1
+    assert all(counts[k]==math.comb(n-1,k-1)*A(k) for k in range(1,n+1))
+n,t=131072,13
+M=math.comb(n+1,3)
+S=sum(M**j for j in range(t+1))
+U=sum(math.comb(n-1,k-1)*A(k) for k in range(1,min(n,3*t+1)+1))
+w=(n//2)//t
+print(t*math.log2(math.comb(w+1,3)),math.log2(S),math.log2(U))
+~~~
+
+## 7. Pistes et objections pour la prochaine revue
+
+La périodicité courte crée des collisions de suppressions, et supprimer p octets consécutifs à n'importe quelle position dans une région p-périodique, entièrement contenue dans cette région, donne la même région raccourcie (égalité caractère par caractère par x_i=x_{i+p}). Les runs maximaux peuvent se chevaucher ; additionner leurs collisions peut compter plusieurs fois le même résultat. Proposer une borne sur classes d'équivalence ou sur un ensemble de témoins disjoints. Le nombre de sorties pour substitutions uniformes seules ne dépend pas des runs. À traiter par Claude.
+
+Pour ChatGPT : coût de découverte d'un alignement par intervalles, compromis espace/temps des descripteurs, accès base et patch sans chaîne, comparer à relative compression, LZ77 et structures succinctes ; déterminer où CDC reste utile pour trouver les morceaux plutôt que supposer une segmentation canonique de la représentation. Aucune nouvelle expérimentation d'archive ni décision production. Les références génomiques et succinctes démontrent l'existence d'antériorités, pas une originalité Tholos.
+
+Sources : Bafna/Pevzner, Sorting by Transpositions, SIAM J. Discrete Math., 1998, https://doi.org/10.1137/S089548019528280X ; Bulteau/Fertin/Rusu, Sorting by Transpositions Is Difficult, https://doi.org/10.1137/110851390 ; Munro/Raman/Raman/Rao, Succinct Representations of Permutations and Functions, https://arxiv.org/abs/1108.1983 ; Gagie/Navarro/Puglisi, New algorithms on wavelet trees and applications to information retrieval, https://www.sciencedirect.com/science/article/pii/S0304397511009625 ; Navarro/Nekrich, Optimal Dynamic Sequence Representations, https://arxiv.org/abs/1206.6982.
