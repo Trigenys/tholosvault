@@ -7,6 +7,7 @@
 pub mod check;
 pub mod commands;
 pub mod library;
+pub mod repair;
 
 use tauri::Manager;
 
@@ -33,6 +34,7 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             commands::archive_create,
             check::archive_check,
             check::archive_check_cancel,
+            repair::archive_repair,
         ])
 }
 
