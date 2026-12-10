@@ -753,3 +753,40 @@
 - Prochain livrable conseillé : release étape 3 (`SHA256SUMS` + installation documentée) ; desktop
   (d) Monter / Démonter (`vault-mount`, lecture seule, point de montage, aide « Impossible de
   fermer ? »), puis (b) progression de la création.
+
+## 2026-12-10 14:20 — Routine quotidienne : release (sommes, installation), desktop (pilote, lecteurs)
+
+- Seconde exécution du jour. Base : `main` a43dae1. PR ouvertes au départ : #119 à #123 (routine de
+  07:32), #36 (release 0.1.0), R&D (#83, #86, #89, #90, #103, #108, #118). Fichiers verrouillés non
+  touchés : `README.md` (#89), `.github/workflows/ci.yml` (#89, #103), `lessons-learned.md` (#83,
+  #89). Aucun fichier de `apps/desktop/src/` touché (côté Rust uniquement).
+- PR du jour ; ordre de fusion : #119 → #124 ; #120 → #121 → #122 → #125 → #126 ; celle-ci après #123.
+  - #124 https://github.com/Trigenys/tholosvault/pull/124 — `ci/release-sommes-installation` (sur
+    #119) : job `checksums` (SHA256SUMS des archives réellement attachées, section « Installation »
+    ajoutée une fois aux notes de Release Please, échec actionnable si une cible manque) ;
+    `docs/installation.md`. Choix : Adopt (`sha256sum`, `gh release`).
+  - #125 https://github.com/Trigenys/tholosvault/pull/125 — `feat/desktop-pilote` (sur #122) :
+    `mount_driver_status` (ready / missing / unsupported, fuse3 / WinFsp / macFUSE), dépendance
+    `vault-mount` (features fuse + winfsp), liaison différée de WinFsp, gate desktop dépendant de mount.
+  - #126 https://github.com/Trigenys/tholosvault/pull/126 — `feat/desktop-monter` (sur #125) :
+    `archive_mount` / `archive_unmount` / `mounts_list`, lecture seule, emplacement par défaut,
+    lecteur occupé conservé puis refermable, fermeture de tous les lecteurs à la sortie.
+- Preuves : fmt OK, clippy `-D warnings` 0 (workspace), 268 tests verts sur la pile #126 (6 ignorés) ;
+  tests montés réels (fuse3 dans l'environnement) 9/9 sur trois exécutions, aucun montage résiduel ;
+  #124 : actionlint propre, étapes de sommes simulées. Bench : non concerné, aucun seuil touché.
+- Quasi-incidents (à consigner dans `lessons-learned.md` quand #83 et #89 l'auront libéré) :
+  (1) deux tests montés en échec ont laissé des montages FUSE actifs ; prévention : gardes de
+  fermeture dans les tests et `unmount_all` sur `RunEvent::Exit` (#126). (2) Le pied de page
+  d'attribution reste réinjecté dans les corps de #124–#126 à chaque mise à jour (I-011, déjà noté) :
+  à retirer à la main dans l'interface GitHub.
+- Release : étapes 1 (#32), 2 (#119), 3 (#124) livrées. Reste (4) : binaire desktop (évaluer
+  `release-tauri-desktop.yml` d'AppFactory). Lien vers `docs/installation.md` dans `README.md` après
+  fusion de #89. À faire par le mainteneur : fusionner #119 puis #124, **puis** relire et fusionner #36
+  (crée `v0.1.0`, binaires, SHA256SUMS, notes). Aucun tag créé par la routine.
+- Desktop, commandes Rust : faites — bibliothèque, contenu, création, contrôle (#121), réparation
+  (#122), pilote (#125), lecteurs (#126). Restent : (b) progression par étape et annulation de
+  `archive_create` ; (e) réglages persistants et export du fichier de diagnostic (sans secrets) ;
+  « dernier contrôle » à persister ; tests montés et fuse3 dans le job CI desktop (quand `ci.yml` sera
+  libéré). Écrans 2, 5, 6, 7 et 8 à construire sur ces commandes, selon la maquette validée.
+- Prochain livrable conseillé : desktop (e) réglages + fichier de diagnostic, puis (b) progression de la
+  création ; release étape 4 quand un écran au moins utilise les commandes du jour.
