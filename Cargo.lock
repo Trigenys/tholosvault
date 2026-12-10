@@ -4610,6 +4610,8 @@ dependencies = [
  "tauri-plugin-dialog",
  "tempfile",
  "vault-core",
+ "vault-mount",
+ "winfsp",
 ]
 
 [[package]]
