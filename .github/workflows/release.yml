@@ -156,3 +156,72 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ASSET_PATH: ${{ steps.package.outputs.path }}
         run: gh release upload "$TAG" "$ASSET_PATH" --clobber --repo "$GITHUB_REPOSITORY"
+
+  # Étape 3 : sommes SHA-256 et section « Installation » des notes de version.
+  # Calculées sur les archives réellement attachées à la release (pas sur les
+  # artefacts du run) : une reconstruction partielle par `rebuild-tag` garde des
+  # sommes exactes. Idempotent : `SHA256SUMS` est remplacé, la section n'est
+  # ajoutée qu'une fois (repère HTML).
+  checksums:
+    name: SHA256SUMS et notes de version
+    needs: [target, binaries]
+    if: ${{ !cancelled() && needs.target.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.target.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED: x86_64-unknown-linux-gnu.tar.gz x86_64-pc-windows-msvc.zip aarch64-apple-darwin.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.target.outputs.ref }}
+          persist-credentials: false
+      - name: Télécharger les archives attachées à la release
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/assets"
+          # Aucune archive : l'étape suivante l'explique (message actionnable).
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/assets" \
+            --pattern "tholos-$TAG-*.tar.gz" --pattern "tholos-$TAG-*.zip" --clobber \
+            || echo "::warning::téléchargement des archives de $TAG incomplet ou vide."
+      - name: Calculer SHA256SUMS
+        id: sums
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/assets"
+          missing=""
+          for suffix in $EXPECTED; do
+            [ -f "tholos-$TAG-$suffix" ] || missing="$missing tholos-$TAG-$suffix"
+          done
+          shopt -s nullglob
+          files=(tholos-"$TAG"-*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::aucune archive tholos attachée à $TAG : relancez Release avec rebuild-tag=$TAG."
+            exit 1
+          fi
+          sha256sum "${files[@]}" | LC_ALL=C sort -k2 > SHA256SUMS
+          cat SHA256SUMS
+          echo "missing=${missing# }" >> "$GITHUB_OUTPUT"
+      - name: Attacher SHA256SUMS à la release
+        run: gh release upload "$TAG" "$RUNNER_TEMP/assets/SHA256SUMS" --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Ajouter la section Installation aux notes de version
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$notes"
+          if grep -q '<!-- tholos:installation -->' "$notes"; then
+            echo "Section Installation déjà présente : notes inchangées."
+            exit 0
+          fi
+          printf '\n' >> "$notes"
+          sed "s/{{TAG}}/$TAG/g" .github/release/installation.md >> "$notes"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes"
+      - name: Signaler les cibles manquantes
+        if: steps.sums.outputs.missing != ''
+        env:
+          MISSING: ${{ steps.sums.outputs.missing }}
+        run: |
+          echo "::error::archives absentes de $TAG : $MISSING. SHA256SUMS ne couvre que les archives présentes ; relancez Release avec rebuild-tag=$TAG une fois la cible corrigée."
+          exit 1
