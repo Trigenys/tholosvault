@@ -2,6 +2,8 @@
 # AppFactory (reuse-first), épinglé par SHA revu (main du 2026-11-28).
 # Chaque poussée sur main met à jour la PR de release ; la fusionner crée le tag
 # vX.Y.Z et la release GitHub. Politique : release-please-config.json.
+# Étape 2 : le job `binaries` construit `tholos` sur le commit exact de la
+# release et attache les archives à la release (Linux, Windows, macOS arm64).
 # Procédure : docs/engineering/releases.md.
 name: Release
 
@@ -9,6 +11,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      rebuild-tag:
+        description: "Reconstruire et réattacher les binaires d'une release existante (ex. v0.1.0). Vide : comportement normal."
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -28,3 +36,123 @@ jobs:
       target-branch: main
       config-file: release-please-config.json
       manifest-file: .release-please-manifest.json
+
+  # Cible de la release : sorties de Release Please, ou tag existant demandé à la main.
+  target:
+    needs: release
+    if: needs.release.outputs.release_created == 'true' || inputs.rebuild-tag != ''
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      ref: ${{ steps.resolve.outputs.ref }}
+    steps:
+      - name: Résoudre tag, version et commit
+        id: resolve
+        env:
+          CREATED: ${{ needs.release.outputs.release_created }}
+          TAG_NAME: ${{ needs.release.outputs.tag_name }}
+          RELEASE_SHA: ${{ needs.release.outputs.release_sha }}
+          REBUILD_TAG: ${{ inputs.rebuild-tag }}
+        run: |
+          set -euo pipefail
+          if [ "$CREATED" = "true" ]; then
+            tag="$TAG_NAME"; ref="$RELEASE_SHA"
+          else
+            tag="$REBUILD_TAG"; ref="refs/tags/$REBUILD_TAG"
+          fi
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag invalide « $tag » : attendu vX.Y.Z (ex. v0.1.0)."
+            exit 1
+          fi
+          if [ -z "$ref" ]; then
+            echo "::error::commit de release absent des sorties de Release Please."
+            exit 1
+          fi
+          {
+            echo "tag=$tag"
+            echo "version=${tag#v}"
+            echo "ref=$ref"
+          } >> "$GITHUB_OUTPUT"
+
+  binaries:
+    name: tholos (${{ matrix.target }})
+    needs: target
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            archive: tar.gz
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            archive: zip
+          - target: aarch64-apple-darwin
+            os: macos-14
+            archive: tar.gz
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ needs.target.outputs.tag }}
+      VERSION: ${{ needs.target.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.target.outputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Construire tholos (profil release, dépendances verrouillées)
+        run: cargo build --release --locked -p vault-cli --bin tholos --target "$TARGET"
+      - name: Contrôler la version annoncée par le binaire
+        run: |
+          set -euo pipefail
+          exe="target/$TARGET/release/tholos"
+          if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
+          out="$("$exe" --version)"
+          echo "$out"
+          if [ "$out" != "tholos $VERSION" ]; then
+            echo "::error::le binaire annonce « $out », la release est $VERSION. Alignez la version de crates/vault-cli/Cargo.toml (et Cargo.lock) avant de publier (docs/engineering/releases.md)."
+            exit 1
+          fi
+      - name: Empaqueter (binaire, LICENSE, README.md)
+        id: package
+        run: |
+          set -euo pipefail
+          name="tholos-$TAG-$TARGET"
+          stage="$RUNNER_TEMP/$name"
+          rm -rf "$stage" && mkdir -p "$stage"
+          cp LICENSE README.md "$stage/"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp "target/$TARGET/release/tholos.exe" "$stage/"
+            asset="$name.zip"
+            (cd "$RUNNER_TEMP" && pwsh -NoProfile -Command "Compress-Archive -Path '$name' -DestinationPath '$asset' -Force")
+          else
+            cp "target/$TARGET/release/tholos" "$stage/"
+            asset="$name.tar.gz"
+            tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/$asset" "$name"
+          fi
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+          echo "path=$RUNNER_TEMP/$asset" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.asset }}
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+      # --clobber : relancer le job remplace l'archive au lieu d'échouer (idempotent).
+      - name: Attacher l'archive à la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_PATH: ${{ steps.package.outputs.path }}
+        run: gh release upload "$TAG" "$ASSET_PATH" --clobber --repo "$GITHUB_REPOSITORY"

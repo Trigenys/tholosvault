@@ -1,14 +1,14 @@
 # Publier une version de tholosvault
 
-Statut : chaîne de release en cours de construction (étape 1 sur 4). Cadrage : MVP = lien GitHub
+Statut : chaîne de release en cours de construction (étapes 1 et 2 sur 4). Cadrage : MVP = lien GitHub
 Releases, binaires non signés (décision D9 de `docs/produit/cadrage-surfaces.md`).
 
 ## Étapes de la chaîne
 
 | # | Étape | État |
 |---|---|---|
-| 1 | Versionnage sémantique et `CHANGELOG.md` (Release Please via AppFactory) | ce document |
-| 2 | Binaires `tholos` Linux x86_64, Windows x86_64, macOS arm64 attachés à la release | à faire |
+| 1 | Versionnage sémantique et `CHANGELOG.md` (Release Please via AppFactory) | fait |
+| 2 | Binaires `tholos` Linux x86_64, Windows x86_64, macOS arm64 attachés à la release | fait (job `binaries`) |
 | 3 | Sommes SHA-256, notes de version, installation documentée (README, `docs/`) | à faire |
 | 4 | Binaire de l'app desktop dans la release | quand la desktop existe |
 
@@ -52,11 +52,44 @@ Pour forcer une version précise une seule fois, ajouter le pied `Release-As: X.
   de release ne modifie que `CHANGELOG.md`, `version.txt` et le manifeste. Ce secret n'est pas requis
   pour publier.
 
+## Binaires de la release (étape 2)
+
+Quand Release Please publie une release (`release_created`), le workflow `Release` enchaîne :
+
+1. `target` : résout le tag (`vX.Y.Z`), la version et le commit exact (`release_sha`) ;
+2. `binaries` : sur chaque cible, construit `tholos` (`cargo build --release --locked`) sur ce commit,
+   vérifie que `tholos --version` annonce la version de la release, empaquette le binaire avec
+   `LICENSE` et `README.md`, puis l'attache à la release (`gh release upload --clobber`).
+
+| Cible | Runner | Archive attachée |
+|---|---|---|
+| Linux x86_64 (`x86_64-unknown-linux-gnu`) | `ubuntu-latest` | `tholos-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
+| Windows x86_64 (`x86_64-pc-windows-msvc`) | `windows-latest` | `tholos-vX.Y.Z-x86_64-pc-windows-msvc.zip` |
+| macOS arm64 (`aarch64-apple-darwin`) | `macos-14` | `tholos-vX.Y.Z-aarch64-apple-darwin.tar.gz` |
+
+Binaires non signés (D9). Sous Windows, `tholos` démarre sans WinFsp (liaison différée) ; seul
+`tholos mount` exige le pilote. Sous macOS, le montage n'est pas encore pris en charge.
+
+**Reconstruire les binaires d'une release existante** (échec d'une cible, runner indisponible) :
+Actions → Release → Run workflow, champ `rebuild-tag` = `v0.1.0`. Le job reconstruit sur le tag et
+remplace les archives déjà attachées ; il ne crée ni tag ni release.
+
+Choix (reuse-first) : AppFactory ne fournit pas de workflow réutilisable pour un binaire Rust en
+ligne de commande (`release-tauri-desktop.yml` ne couvre que l'installeur Windows d'une app Tauri,
+il servira à l'étape 4). cargo-dist a été écarté : son workflow généré se déclenche sur la poussée
+du tag et crée lui-même la release, alors qu'ici le tag est créé par Release Please avec
+`GITHUB_TOKEN`, ce qui ne déclenche aucun autre workflow ; il dupliquerait aussi la création de
+release. Décision : **Adapt** — le schéma du job `build` d'AppFactory (`needs: release`, commit
+exact, `gh release upload`) porté sur une matrice de trois runners natifs.
+
 ## Versions des crates
 
-Les crates sont déjà en `0.1.0`, la version de la première release : rien à aligner pour `v0.1.0`.
-Pour les versions suivantes, aligner `version` des crates publiées (et `Cargo.lock`) relève de
-l'étape 2 (choix : plugin `cargo-workspace` de Release Please ou version lue du tag au build).
+Les crates sont en `0.1.0`, la version de la première release : rien à aligner pour `v0.1.0`.
+Pour les versions suivantes, **avant de fusionner la PR de release**, aligner `version` de
+`crates/vault-cli/Cargo.toml` (et `Cargo.lock`, par `cargo update -p vault-cli`) sur la version
+proposée. Sinon le contrôle de version du job `binaries` échoue et aucun binaire n'est attaché ;
+corriger alors la version sur `main`, puis relancer avec `rebuild-tag` n'est **pas** possible (le tag
+pointe l'ancien commit) : il faut publier un correctif `X.Y.Z+1`.
 
 ## Publier v0.1.0
 
@@ -64,4 +97,6 @@ l'étape 2 (choix : plugin `cargo-workspace` de Release Please ou version lue du
 2. Attendre la PR de release « chore(main): release 0.1.0 » ouverte par Release Please.
 3. La relire puis la fusionner : le tag `v0.1.0` et la release GitHub sont créés.
 
-Tant que l'étape 2 n'est pas livrée, la release ne contient que les notes et le code source.
+Les binaires sont attachés quelques minutes après la création de la release (job `binaries`).
+**Fusionner le workflow de l'étape 2 avant la PR de release** : sinon `v0.1.0` est publiée sans
+binaires (rattrapable ensuite avec `rebuild-tag`).
