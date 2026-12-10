@@ -112,7 +112,8 @@
         "desktop"
       ],
       "dependsOn": [
-        "core"
+        "core",
+        "mount"
       ]
     }
   }

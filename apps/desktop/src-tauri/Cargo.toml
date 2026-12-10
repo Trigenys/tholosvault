@@ -15,12 +15,25 @@ publish = false
 name = "vault_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Chaque adaptateur de montage est inerte hors de son OS (dépendance sous cfg
+# dans vault-mount) : les activer tous deux donne le bon pilote sur chaque cible,
+# comme vault-cli.
+[features]
+default = ["fuse", "winfsp"]
+fuse = ["vault-mount/fuse"]
+winfsp = ["vault-mount/winfsp", "dep:winfsp"]
+
 [[bin]]
 name = "tholosvault"
 path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+# Émet /DELAYLOAD:winfsp-x64.dll pour le binaire `tholosvault` (voir build.rs) :
+# l'app démarre sans WinFsp et signale son absence.
+[target.'cfg(windows)'.build-dependencies]
+winfsp = { version = "0.13", optional = true, default-features = false, features = ["delayload"] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -31,6 +44,7 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 vault-core.workspace = true
+vault-mount.workspace = true
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

@@ -31,7 +31,8 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | Contrôler l'archive (écran 5) | commande Rust faite (`archive_check`) ; écran à faire |
 | Réparer (écran 6, réserve de secours locale) | commande Rust faite (`archive_repair`) ; écran à faire |
 | Monter / Démonter | à faire |
-| Paramètres, Journal / Diagnostics, Onboarding pilote | à faire |
+| Détection du composant d'ouverture (écrans 2 et 8 : pilote de montage) | commande Rust faite (`mount_driver_status`) ; écran à faire |
+| Paramètres, Journal / Diagnostics | à faire |
 
 ## Commandes Tauri
 
@@ -45,8 +46,8 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | `archive_create(request)` | Crée une archive (profil de contenu, réserve de secours), refuse d'écraser sans `replace`, puis l'ajoute à la bibliothèque | `ContentProfile::pack_options`, `pack_dir` |
 | `archive_check(path, mode, onEvent)` | Contrôle rapide (`"quick"` : tables, CRC des shards, 64 morceaux) ou complet (`"full"`), hors du fil de l'UI ; événements sur un `Channel` ; renvoie le bilan ou `null` si annulé | `Archive::verify_quick_with`, `verify_with`, `files_using_chunks` |
 | `archive_check_cancel(path)` | Demande l'arrêt du contrôle en cours (vrai s'il y en avait un) | — |
-
 | `archive_repair(request)` | Répare par la réserve de secours locale, copie de sécurité préalable sur demande, bilan réparés / non récupérables | `Archive::verify`, `scan_file`, `repair_file` |
+| `mount_driver_status()` | Détecte le composant d'ouverture (fuse3, WinFsp ; macOS non pris en charge), sans effet de bord | `vault_mount::probe` |
 
 Contrôle (`src/check.rs`) — événements `CheckEvent`, champ `event` :
 
@@ -70,6 +71,15 @@ abîmée ou sans réserve donne `unrepairable` sans aucune écriture ni copie ; 
 que si le fichier est introuvable, illisible ou si l'écriture échoue. Non annulable : le cœur écrit une
 copie temporaire puis la renomme. Coût : un contrôle complet avant, la réparation (qui relit
 l'archive) et son contrôle après. Source « autre copie » de la maquette : V1.
+
+Composant d'ouverture (`src/driver.rs`) — `mount_driver_status()` renvoie toujours un `DriverStatus`
+(jamais d'erreur) : `state` (`ready`, `missing`, `unsupported`), `os`, `driver` (`fuse3`, `WinFsp`,
+`macFUSE`), `message` (phrase prête à afficher), `install_hint`, `install_url`
+(`https://winfsp.dev/rel/` sous Windows), `detail` (cause technique, pour « Détails techniques »).
+Adaptateur de `vault_mount::probe`, sans effet de bord : appelable à chaque affichage. macOS :
+`unsupported` (aucun adaptateur macFUSE dans `vault-mount`), repli « Extraire… ». La crate active les
+features `fuse` et `winfsp` de `vault-mount` comme `vault-cli` ; sous Windows, `build.rs` lie WinFsp en
+différé : l'app démarre sans le pilote.
 
 La bibliothèque est rangée dans le dossier de données de l'app (`library.json`, écriture atomique) ; elle ne
 contient que des chemins, les chiffres sont relus dans l'archive à chaque affichage. Un fichier illisible
