@@ -9,7 +9,7 @@
 
 use std::fs;
 use std::io::{Seek, SeekFrom, Write};
-use std::ops::Range;
+use std::ops::{ControlFlow, Range};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -451,11 +451,28 @@ impl Archive {
     /// Vérifie tous les morceaux, toutes les racines de fichier, la racine
     /// d'archive, puis établit le bilan des dégâts et sa réparabilité.
     pub fn verify(&self) -> VerifyReport {
+        self.verify_with(|_, _| ControlFlow::Continue(()))
+            .expect("aucune interruption demandée")
+    }
+
+    /// [`Archive::verify`] avec un rappel après chaque morceau contrôlé :
+    /// `on_chunk(indice, intègre)`, dans l'ordre des indices. Le rappel peut
+    /// interrompre la vérification en renvoyant `ControlFlow::Break(())` ;
+    /// le résultat est alors `None` (aucun bilan partiel). Sert aux surfaces
+    /// qui affichent une progression ou un résultat par morceau (app desktop).
+    pub fn verify_with(
+        &self,
+        mut on_chunk: impl FnMut(u32, bool) -> ControlFlow<()>,
+    ) -> Option<VerifyReport> {
         let mut report = VerifyReport::default();
         for i in 0..self.chunks.len() as u32 {
             report.chunks_checked += 1;
-            if self.read_chunk(i).is_err() {
+            let ok = self.read_chunk(i).is_ok();
+            if !ok {
                 report.bad_chunks.push(i);
+            }
+            if on_chunk(i, ok).is_break() {
+                return None;
             }
         }
         self.check_roots(&mut report);
@@ -465,7 +482,7 @@ impl Archive {
             damage.repairable = report.is_ok();
         }
         report.damage = Some(damage);
-        report
+        Some(report)
     }
 
     /// Vérification rapide, sans décompresser toute l'archive :
@@ -485,15 +502,31 @@ impl Archive {
     /// Sans parité, seule l'étape 3 contrôle le contenu : un morceau abîmé hors
     /// échantillon n'est pas vu ; seule [`Archive::verify`] fait foi.
     pub fn verify_quick(&self, sample: usize) -> VerifyReport {
+        self.verify_quick_with(sample, |_, _| ControlFlow::Continue(()))
+            .expect("aucune interruption demandée")
+    }
+
+    /// [`Archive::verify_quick`] avec le rappel de [`Archive::verify_with`] :
+    /// appelé pour chaque morceau de l'échantillon, ou pour chaque morceau si
+    /// la vérification bascule en complète (shard de données abîmé).
+    pub fn verify_quick_with(
+        &self,
+        sample: usize,
+        mut on_chunk: impl FnMut(u32, bool) -> ControlFlow<()>,
+    ) -> Option<VerifyReport> {
         let mut damage = scan_map(&self.map, &self.trailer, &[], self.bad_trailer_copies);
         if !damage.bad_data_shards.is_empty() {
-            return self.verify();
+            return self.verify_with(on_chunk);
         }
         let mut report = VerifyReport::default();
         for i in sample_indices(self.chunks.len(), sample) {
             report.chunks_checked += 1;
-            if self.read_chunk(i).is_err() {
+            let ok = self.read_chunk(i).is_ok();
+            if !ok {
                 report.bad_chunks.push(i);
+            }
+            if on_chunk(i, ok).is_break() {
+                return None;
             }
         }
         self.check_roots(&mut report);
@@ -507,7 +540,14 @@ impl Archive {
             damage.repairable = report.is_ok();
         }
         report.damage = Some(damage);
-        report
+        Some(report)
+    }
+
+    /// Indices des morceaux que [`Archive::verify_quick`] contrôle pour un
+    /// échantillon donné (hors bascule en vérification complète) : permet à
+    /// une surface d'annoncer le total avant de commencer.
+    pub fn quick_sample_len(&self, sample: usize) -> usize {
+        sample_indices(self.chunks.len(), sample).len()
     }
 
     /// Chemins des fichiers qui référencent au moins un des morceaux donnés
