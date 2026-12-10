@@ -30,7 +30,7 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | Nouvelle archive (assistant 4 étapes : dossier, type de contenu, réserve de secours 3 / 5 / 10 %, récapitulatif ; création hors du fil de l'UI, ajout à la bibliothèque) | fait |
 | Contrôler l'archive (écran 5) | commande Rust faite (`archive_check`) ; écran à faire |
 | Réparer (écran 6, réserve de secours locale) | commande Rust faite (`archive_repair`) ; écran à faire |
-| Monter / Démonter | à faire |
+| Ouvrir comme un lecteur / Fermer (écran 7, lecture seule) | commandes Rust faites (`archive_mount`, `archive_unmount`, `mounts_list`) ; écran à faire |
 | Détection du composant d'ouverture (écrans 2 et 8 : pilote de montage) | commande Rust faite (`mount_driver_status`) ; écran à faire |
 | Paramètres, Journal / Diagnostics | à faire |
 
@@ -48,6 +48,7 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | `archive_check_cancel(path)` | Demande l'arrêt du contrôle en cours (vrai s'il y en avait un) | — |
 | `archive_repair(request)` | Répare par la réserve de secours locale, copie de sécurité préalable sur demande, bilan réparés / non récupérables | `Archive::verify`, `scan_file`, `repair_file` |
 | `mount_driver_status()` | Détecte le composant d'ouverture (fuse3, WinFsp ; macOS non pris en charge), sans effet de bord | `vault_mount::probe` |
+| `archive_mount(request)` / `archive_unmount(path)` / `mounts_list()` | Ouvre une archive comme un lecteur en lecture seule, la ferme, liste les lecteurs ouverts | `VaultFs::open`, `vault_mount::probe`, `mount`, `MountHandle::unmount` |
 
 Contrôle (`src/check.rs`) — événements `CheckEvent`, champ `event` :
 
@@ -80,6 +81,19 @@ Adaptateur de `vault_mount::probe`, sans effet de bord : appelable à chaque aff
 `unsupported` (aucun adaptateur macFUSE dans `vault-mount`), repli « Extraire… ». La crate active les
 features `fuse` et `winfsp` de `vault-mount` comme `vault-cli` ; sous Windows, `build.rs` lie WinFsp en
 différé : l'app démarre sans le pilote.
+
+Lecteurs (`src/mount.rs`) — `MountRequest` : `{"path": "…", "mountpoint": null}`. Sans `mountpoint`,
+l'app choisit : première lettre libre à partir de `T:` sous Windows, sinon un dossier
+`lecteurs/<nom>` dans le cache de l'app (créé, puis retiré à la fermeture). Un dossier fourni doit
+exister et être vide. `MountInfo` : `path`, `mountpoint`, `read_only` (toujours vrai), `backend`
+(`FUSE`, `WinFsp`), `files`, `bytes`, `mounted_at` (secondes Unix). `UnmountOutcome` : `path`,
+`mountpoint`, `removed_mountpoint`, `message`. Ordre des refus, sans effet de bord : archive
+introuvable, déjà ouverte, illisible (« contrôlez-la »), pilote absent (renvoi vers Réglages et
+aide ou « Extraire… »), emplacement non vide. « Impossible de fermer ? » : si des fichiers du lecteur
+sont ouverts, `archive_unmount` échoue avec la marche à suivre et le lecteur **reste listé** ; une
+nouvelle tentative passe par `fusermount3 -u` (Linux ; le démontage WinFsp n'échoue pas). La sortie
+de l'app ferme tous les lecteurs (`RunEvent::Exit`). Les lecteurs démontés de l'extérieur
+disparaissent de `mounts_list`.
 
 La bibliothèque est rangée dans le dossier de données de l'app (`library.json`, écriture atomique) ; elle ne
 contient que des chemins, les chiffres sont relus dans l'archive à chaque affichage. Un fichier illisible

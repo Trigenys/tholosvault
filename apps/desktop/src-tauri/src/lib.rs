@@ -8,22 +8,26 @@ pub mod check;
 pub mod commands;
 pub mod driver;
 pub mod library;
+pub mod mount;
 pub mod repair;
 
 use tauri::Manager;
 
 pub use check::Checks;
 pub use library::Library;
+pub use mount::Mounts;
 
 /// Nom du fichier de la bibliothèque dans le dossier de données de l'app.
 pub const LIBRARY_FILE: &str = "library.json";
 
 /// Enregistre plugins et commandes ; partagé par `run` et les tests (IPC simulé).
-/// L'état `Library` est fourni par l'appelant ; `Checks` (contrôles en cours) est créé ici.
+/// L'état `Library` est fourni par l'appelant ; `Checks` (contrôles en cours) et
+/// `Mounts` (lecteurs ouverts, démontés au mieux à la fermeture de l'app) sont créés ici.
 pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(Checks::default())
+        .manage(Mounts::default())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::archive_overview,
@@ -37,6 +41,9 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             check::archive_check_cancel,
             repair::archive_repair,
             driver::mount_driver_status,
+            mount::archive_mount,
+            mount::archive_unmount,
+            mount::mounts_list,
         ])
 }
 
@@ -54,6 +61,13 @@ pub fn run() {
             app.manage(Library::new(dir.join(LIBRARY_FILE)));
             Ok(())
         })
-        .run(context())
-        .expect("échec du démarrage de l'app tholosvault (voir le journal ci-dessus)");
+        .build(context())
+        .expect("échec du démarrage de l'app tholosvault (voir le journal ci-dessus)")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                for e in app.state::<Mounts>().unmount_all() {
+                    eprintln!("tholosvault : {e}");
+                }
+            }
+        });
 }
