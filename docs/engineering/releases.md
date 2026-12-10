@@ -1,6 +1,6 @@
 # Publier une version de tholosvault
 
-Statut : chaîne de release en cours de construction (étapes 1 et 2 sur 4). Cadrage : MVP = lien GitHub
+Statut : chaîne de release en cours de construction (étapes 1 à 3 sur 4). Cadrage : MVP = lien GitHub
 Releases, binaires non signés (décision D9 de `docs/produit/cadrage-surfaces.md`).
 
 ## Étapes de la chaîne
@@ -9,7 +9,7 @@ Releases, binaires non signés (décision D9 de `docs/produit/cadrage-surfaces.m
 |---|---|---|
 | 1 | Versionnage sémantique et `CHANGELOG.md` (Release Please via AppFactory) | fait |
 | 2 | Binaires `tholos` Linux x86_64, Windows x86_64, macOS arm64 attachés à la release | fait (job `binaries`) |
-| 3 | Sommes SHA-256, notes de version, installation documentée (README, `docs/`) | à faire |
+| 3 | Sommes SHA-256, notes de version, installation documentée (`docs/installation.md`) | fait (job `checksums`) |
 | 4 | Binaire de l'app desktop dans la release | quand la desktop existe |
 
 ## Fonctionnement (étape 1)
@@ -82,6 +82,31 @@ du tag et crée lui-même la release, alors qu'ici le tag est créé par Release
 release. Décision : **Adapt** — le schéma du job `build` d'AppFactory (`needs: release`, commit
 exact, `gh release upload`) porté sur une matrice de trois runners natifs.
 
+## Sommes, notes de version et installation (étape 3)
+
+Après `binaries`, le job `checksums` (même workflow) :
+
+1. télécharge les archives `tholos-vX.Y.Z-*` **réellement attachées** à la release ;
+2. calcule `SHA256SUMS` (format `sha256sum`, trié par nom) et l'attache (`--clobber`) ;
+3. ajoute aux notes de version produites par Release Please la section « Installation »
+   (`.github/release/installation.md`, `{{TAG}}` remplacé par le tag) : archive par système,
+   vérification des sommes, avertissements Gatekeeper / SmartScreen, pilote de montage ;
+4. échoue, après avoir publié les sommes des archives présentes, si une cible manque, avec la
+   consigne de relancer par `rebuild-tag`.
+
+Le job tourne même si une cible de `binaries` a échoué (`!cancelled()`), pour que les archives
+présentes soient vérifiables. Idempotent : `SHA256SUMS` est remplacé à chaque passage, la section
+« Installation » n'est ajoutée qu'une fois (repère `<!-- tholos:installation -->`). Une relance par
+`rebuild-tag` recalcule donc les sommes sans dupliquer les notes.
+
+Guide utilisateur : [`docs/installation.md`](../installation.md) (téléchargement, vérification,
+installation par système, compilation depuis les sources). Le lien depuis `README.md` est à ajouter
+quand le fichier sera libéré par les PR ouvertes qui le modifient.
+
+Décision (reuse-first) : **Adopt** de `sha256sum` (coreutils) et de `gh release` déjà utilisé par
+le job `binaries` ; aucune action tierce. La section d'installation vient s'ajouter aux notes de
+Release Please au lieu de les remplacer : le changelog reste la seule source des changements.
+
 ## Versions des crates
 
 Les crates sont en `0.1.0`, la version de la première release : rien à aligner pour `v0.1.0`.
@@ -97,6 +122,7 @@ pointe l'ancien commit) : il faut publier un correctif `X.Y.Z+1`.
 2. Attendre la PR de release « chore(main): release 0.1.0 » ouverte par Release Please.
 3. La relire puis la fusionner : le tag `v0.1.0` et la release GitHub sont créés.
 
-Les binaires sont attachés quelques minutes après la création de la release (job `binaries`).
+Les binaires sont attachés quelques minutes après la création de la release (job `binaries`),
+puis `SHA256SUMS` et la section « Installation » des notes (job `checksums`).
 **Fusionner le workflow de l'étape 2 avant la PR de release** : sinon `v0.1.0` est publiée sans
 binaires (rattrapable ensuite avec `rebuild-tag`).
