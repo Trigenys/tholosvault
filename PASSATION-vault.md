@@ -707,3 +707,49 @@
 - Convention : à partir de #32, messages de commit préfixés (`feat:`, `fix:`, `ci:`…), en français.
 - Prochain livrable conseillé : release étape 2 (binaires CLI dans la release) ; desktop étape 3
   « Vérifier » (`Archive::verify_quick` / `verify`, onglet Intégrité, résultat par morceau).
+
+## 2026-12-10 07:32 — Routine quotidienne : release (binaires), desktop (Contrôler, Réparer)
+
+- Base : `main` a43dae1. PR ouvertes au départ : #36 (PR de release 0.1.0 de Release Please), #83,
+  #86, #89, #90, #103, #108, #118 (R&D). Fichiers verrouillés et non touchés : notamment
+  `docs/engineering/lessons-learned.md` (#83, #89). Maquette desktop validée depuis #37 ; la routine
+  n'a touché aucun fichier de `apps/desktop/src/` (côté Rust uniquement).
+- PR du jour ; ordre de fusion : #119 avant #36 ; #120 → #121 → #122 (empilées) ; celle-ci libre.
+  - #119 https://github.com/Trigenys/tholosvault/pull/119 — `ci/release-binaires` : jobs `target`
+    et `binaries` du workflow Release ; `tholos` Linux x86_64, Windows x86_64, macOS arm64 construit
+    sur `release_sha` (`--locked`), contrôle `tholos --version`, archives tar.gz / zip attachées par
+    `gh release upload --clobber` ; reconstruction par `rebuild-tag`. Choix : Adapt (cargo-dist écarté :
+    déclenché par la poussée du tag, que `GITHUB_TOKEN` ne déclenche pas).
+  - #120 https://github.com/Trigenys/tholosvault/pull/120 — `feat/core-verification-progression` :
+    `Archive::verify_with` / `verify_quick_with` (rappel par morceau, `ControlFlow::Break`),
+    `quick_sample_len` ; bilan de `verify` inchangé. Préalable strict de #121.
+  - #121 https://github.com/Trigenys/tholosvault/pull/121 — `feat/desktop-controler` :
+    `archive_check` (rapide / complet, `Channel<CheckEvent>`, ≤ 200 lots, annulation
+    `archive_check_cancel`), `CheckReport`.
+  - #122 https://github.com/Trigenys/tholosvault/pull/122 — `feat/desktop-reparer` :
+    `archive_repair` (réserve de secours locale, copie de sécurité `nom.avant-reparation.vault` sans
+    écrasement, bilan réparés / non récupérables, aucune écriture si irréparable).
+- Preuves : webkit2gtk installé dans l'environnement, front construit. Sur #122 (pile complète) :
+  fmt OK, clippy `-D warnings` 0 (workspace complet), 257 tests verts (`main` : 238). #119 :
+  actionlint propre, étapes de version et d'empaquetage simulées sous Linux ; macOS et Windows non
+  constructibles ici. CI : #119 verte sur tous les jobs ; #121 desktop verte Linux et Windows au
+  moment de l'écriture. Bench : non concerné, aucun seuil touché.
+- Quasi-incident (à consigner en I-011 dans `lessons-learned.md` quand #83 et #89 l'auront libéré) :
+  le pied de page d'attribution ajouté par l'outil aux corps de #119–#122 est **réinjecté à chaque
+  mise à jour** (PATCH par `-F body=@` comme par `--input` JSON) ; la prévention I-009 (« remplacer le
+  corps par une mise à jour ») ne fonctionne plus dans cet environnement. Les corps finissent donc par
+  ce pied de page : à retirer à la main par le mainteneur dans l'interface GitHub. Les commits n'en
+  contiennent pas.
+- Release : étapes 1 (#32) et 2 (#119) livrées. Restent : (3) `SHA256SUMS`, notes de version,
+  installation dans README et `docs/` ; (4) binaire desktop (via `release-tauri-desktop.yml`
+  d'AppFactory, à évaluer). À faire par le mainteneur : fusionner #119, **puis** relire et fusionner
+  #36 (crée `v0.1.0` et la release ; les binaires s'attachent quelques minutes après). Prérequis déjà
+  notés : « Allow GitHub Actions to create and approve pull requests ». Aucun tag créé par la routine.
+- Desktop, commandes Rust : faites — `app_info`, bibliothèque, contenu, création (#33, #34, #38),
+  contrôle (#121), réparation (#122). Restent : (b) progression par étape et annulation de
+  `archive_create` ; (d) Monter / Démonter ; (e) réglages persistants et export du fichier de
+  diagnostic ; (f) détection du pilote ; « dernier contrôle » à persister dans la bibliothèque. Écrans
+  Contrôler et Réparer (maquette écrans 5 et 6) à construire sur ces commandes.
+- Prochain livrable conseillé : release étape 3 (`SHA256SUMS` + installation documentée) ; desktop
+  (d) Monter / Démonter (`vault-mount`, lecture seule, point de montage, aide « Impossible de
+  fermer ? »), puis (b) progression de la création.
