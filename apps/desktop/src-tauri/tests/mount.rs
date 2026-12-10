@@ -22,9 +22,11 @@ impl Drop for CloseOnDrop<'_> {
     }
 }
 
-/// Même garantie pour un `Mounts` utilisé directement.
+/// Même garantie pour un `Mounts` utilisé directement (tests Linux seulement).
+#[cfg(target_os = "linux")]
 struct Closing(Mounts);
 
+#[cfg(target_os = "linux")]
 impl Drop for Closing {
     fn drop(&mut self) {
         let _ = self.0.unmount_all();
