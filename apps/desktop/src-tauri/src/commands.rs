@@ -61,7 +61,7 @@ pub struct EntryRow {
     pub root: String,
 }
 
-fn open(path: &str) -> Result<Archive, String> {
+pub(crate) fn open(path: &str) -> Result<Archive, String> {
     Archive::open(Path::new(path)).map_err(|e| {
         format!(
             "impossible d'ouvrir « {path} » : {e}. Vérifiez qu'il s'agit d'une archive tholosvault ; \

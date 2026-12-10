@@ -28,7 +28,8 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | Ouvrir une archive (sélecteur système, `.vault` / `.tholos`, ou chemin saisi) | fait |
 | Détail · en-tête (fichiers, tailles, ratio, parité, racine) et onglet Contenu (arborescence) | fait |
 | Nouvelle archive (assistant 4 étapes : dossier, type de contenu, réserve de secours 3 / 5 / 10 %, récapitulatif ; création hors du fil de l'UI, ajout à la bibliothèque) | fait |
-| Vérifier, Réparer, Monter / Démonter | à faire |
+| Contrôler l'archive (écran 5) | commande Rust faite (`archive_check`) ; écran à faire |
+| Réparer, Monter / Démonter | à faire |
 | Paramètres, Journal / Diagnostics, Onboarding pilote | à faire |
 
 ## Commandes Tauri
@@ -41,6 +42,22 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | `library_list` / `library_add(path)` / `library_remove(path)` | Bibliothèque persistée ; l'ajout ouvre l'archive d'abord, le retrait ne touche jamais au fichier | `Archive::open` |
 | `folder_stats(path)` | Fichiers et taille d'un dossier avant archivage | `scan_dir` |
 | `archive_create(request)` | Crée une archive (profil de contenu, réserve de secours), refuse d'écraser sans `replace`, puis l'ajoute à la bibliothèque | `ContentProfile::pack_options`, `pack_dir` |
+| `archive_check(path, mode, onEvent)` | Contrôle rapide (`"quick"` : tables, CRC des shards, 64 morceaux) ou complet (`"full"`), hors du fil de l'UI ; événements sur un `Channel` ; renvoie le bilan ou `null` si annulé | `Archive::verify_quick_with`, `verify_with`, `files_using_chunks` |
+| `archive_check_cancel(path)` | Demande l'arrêt du contrôle en cours (vrai s'il y en avait un) | — |
+
+Contrôle (`src/check.rs`) — événements `CheckEvent`, champ `event` :
+
+| `event` | Champs | Usage |
+|---|---|---|
+| `started` | `mode`, `chunk_count`, `planned` | dimensionner la carte des morceaux et la barre |
+| `progress` | `done`, `planned`, `checked` (indices), `damaged` (indices abîmés du lot) | colorier la carte (au plus 200 lots par contrôle) |
+| `finished` | `report` (`CheckReport`) | bilan |
+| `cancelled` | `done` | annulation, archive inchangée |
+
+`CheckReport` : `mode`, `escalated` (le rapide a tout relu après un shard abîmé), `chunk_count`,
+`chunks_checked`, `damaged_chunks`, `affected_files`, `archive_root_ok`, `healthy`, `repairable`,
+`has_parity`, `damaged_parity_shards`, `damaged_trailer_copies`, `elapsed_ms`, `message` (phrase
+prête à afficher, vocabulaire de la maquette : « partie abîmée », « réserve de secours »).
 
 La bibliothèque est rangée dans le dossier de données de l'app (`library.json`, écriture atomique) ; elle ne
 contient que des chemins, les chiffres sont relus dans l'archive à chaque affichage. Un fichier illisible
