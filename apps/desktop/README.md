@@ -29,7 +29,8 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | Détail · en-tête (fichiers, tailles, ratio, parité, racine) et onglet Contenu (arborescence) | fait |
 | Nouvelle archive (assistant 4 étapes : dossier, type de contenu, réserve de secours 3 / 5 / 10 %, récapitulatif ; création hors du fil de l'UI, ajout à la bibliothèque) | fait |
 | Contrôler l'archive (écran 5) | commande Rust faite (`archive_check`) ; écran à faire |
-| Réparer, Monter / Démonter | à faire |
+| Réparer (écran 6, réserve de secours locale) | commande Rust faite (`archive_repair`) ; écran à faire |
+| Monter / Démonter | à faire |
 | Paramètres, Journal / Diagnostics, Onboarding pilote | à faire |
 
 ## Commandes Tauri
@@ -45,6 +46,8 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | `archive_check(path, mode, onEvent)` | Contrôle rapide (`"quick"` : tables, CRC des shards, 64 morceaux) ou complet (`"full"`), hors du fil de l'UI ; événements sur un `Channel` ; renvoie le bilan ou `null` si annulé | `Archive::verify_quick_with`, `verify_with`, `files_using_chunks` |
 | `archive_check_cancel(path)` | Demande l'arrêt du contrôle en cours (vrai s'il y en avait un) | — |
 
+| `archive_repair(request)` | Répare par la réserve de secours locale, copie de sécurité préalable sur demande, bilan réparés / non récupérables | `Archive::verify`, `scan_file`, `repair_file` |
+
 Contrôle (`src/check.rs`) — événements `CheckEvent`, champ `event` :
 
 | `event` | Champs | Usage |
@@ -58,6 +61,15 @@ Contrôle (`src/check.rs`) — événements `CheckEvent`, champ `event` :
 `chunks_checked`, `damaged_chunks`, `affected_files`, `archive_root_ok`, `healthy`, `repairable`,
 `has_parity`, `damaged_parity_shards`, `damaged_trailer_copies`, `elapsed_ms`, `message` (phrase
 prête à afficher, vocabulaire de la maquette : « partie abîmée », « réserve de secours »).
+
+Réparation (`src/repair.rs`) — `RepairRequest` : `{"path": "…", "backup": true}`. `RepairOutcome` :
+`status` (`nothing_to_do`, `repaired`, `unrepairable`), `damaged_chunks`, `repaired_files`,
+`unrecoverable_files`, `patched_shards`, `trailer_copies_restored`, `healthy_after`, `backup_path`
+(`nom.avant-reparation.vault`, puis `-2`, `-3`… : jamais d'écrasement), `message`. Une archive trop
+abîmée ou sans réserve donne `unrepairable` sans aucune écriture ni copie ; une erreur n'est renvoyée
+que si le fichier est introuvable, illisible ou si l'écriture échoue. Non annulable : le cœur écrit une
+copie temporaire puis la renomme. Coût : un contrôle complet avant, la réparation (qui relit
+l'archive) et son contrôle après. Source « autre copie » de la maquette : V1.
 
 La bibliothèque est rangée dans le dossier de données de l'app (`library.json`, écriture atomique) ; elle ne
 contient que des chemins, les chiffres sont relus dans l'archive à chaque affichage. Un fichier illisible
