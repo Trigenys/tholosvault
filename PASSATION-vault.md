@@ -790,3 +790,47 @@
   libéré). Écrans 2, 5, 6, 7 et 8 à construire sur ces commandes, selon la maquette validée.
 - Prochain livrable conseillé : desktop (e) réglages + fichier de diagnostic, puis (b) progression de la
   création ; release étape 4 quand un écran au moins utilise les commandes du jour.
+
+## 2026-12-12 14:18 — Routine quotidienne : release (installeurs desktop), desktop (réglages, diagnostic, dernier contrôle)
+
+- Base : `main` a43dae1 (inchangé depuis le 2026-12-10). PR ouvertes au départ : #119 à #127 (routines
+  du 2026-12-10), #36 (release 0.1.0), R&D (#83, #86, #89, #90, #103, #108, #118). Aucune n'a été
+  touchée ; aucun fichier de `apps/desktop/src/` modifié (côté Rust uniquement), bien que la maquette
+  soit validée sur `main`.
+- PR du jour ; ordre de fusion : #119 → #124 → #128 ; #120 → #121 → #122 → #125 → #126 → #129 → #130 ;
+  celle-ci après #123 puis #127.
+  - #128 https://github.com/Trigenys/tholosvault/pull/128 — `ci/release-desktop` (sur #124) : job
+    `desktop` du workflow Release (ubuntu-22.04 .deb + AppImage, windows-latest .msi, macos-14 .dmg
+    arm64), versions contrôlées, MSI installé puis désinstallé, `SHA256SUMS` étendu aux installeurs.
+    Choix : Adapt de `release-tauri-desktop.yml` d'AppFactory (appel direct impossible : relance de
+    Release Please, MSI seul, npm).
+  - #129 https://github.com/Trigenys/tholosvault/pull/129 — `feat/desktop-reglages-diagnostic` (sur
+    #126) : `settings_get` / `settings_update` / `settings_reset` (`settings.json`, statistiques
+    désactivées par défaut, emplacement des lecteurs utilisé par `archive_mount`) ;
+    `diagnostics_report` / `diagnostics_export` (sans contenu, noms internes ni racine, dossier
+    personnel → `~`) ; `store::write_atomic` partagé.
+  - #130 https://github.com/Trigenys/tholosvault/pull/130 — `feat/desktop-dernier-controle` (sur
+    #129) : dernier contrôle rangé par `archive_check` / `archive_repair`, `last_check`, `stale`,
+    `status` (healthy / needs_repair / unchecked / unreadable) dans `library_list`.
+- Preuves : fmt OK, clippy `-D warnings` 0 (workspace), 283 tests verts sur la pile #130 (6 ignorés ;
+  pile #126 : 268) ; tests montés réels 4/4 sans montage résiduel. #128 : installeurs Linux construits
+  ici à l'identique du job (.deb 3,1 Mio, AppImage 78 Mio), étapes de contrôle, de version WiX et de
+  sommes simulées ; MSI et DMG non constructibles ici. Bench : non concerné, aucun seuil touché.
+- Quasi-incidents (à consigner dans `lessons-learned.md` quand #83 et #89 l'auront libéré) :
+  (1) l'identité git de l'environnement est « Claude », contraire à la consigne ; commits du jour
+  faits avec une identité neutre (`Routine tholosvault`), à reprendre en prévention (vérifier
+  `git config user.name` avant tout commit). (2) Pied de page d'attribution toujours réinjecté dans
+  les corps de #128–#130 à chaque mise à jour (I-011) : à retirer à la main. (3) Téléchargement
+  d'actionlint refusé par l'environnement : la preuve du workflow repose sur l'analyse YAML, `bash -n`
+  et la simulation des étapes.
+- Release : étapes 1 (#32), 2 (#119), 3 (#124), 4 (#128) livrées ; chaîne complète, non éprouvée.
+  À faire par le mainteneur : fusionner #119 → #124 → #128, **puis** relire et fusionner #36 (crée
+  `v0.1.0` ; binaires, installeurs, SHA256SUMS et notes suivent). Aucun tag créé par la routine.
+  Ensuite seulement : lien vers `docs/installation.md` dans `README.md` (après #89).
+- Desktop, commandes Rust : faites — bibliothèque, contenu, création, contrôle, réparation, pilote,
+  lecteurs, réglages, diagnostic, dernier contrôle. Restent : (b) progression par étape et annulation
+  de `archive_create` (exige un rappel de progression dans `vault_core::pack_dir` : petite PR cœur
+  dédiée d'abord) ; historique d'événements en phrases simples (écran 8) ; tests montés et fuse3 dans
+  le job CI desktop. Écrans 2, 5, 6, 7 et 8 à construire selon la maquette validée.
+- Prochain livrable conseillé : PR cœur « progression et annulation de `pack_dir` », puis (b) côté
+  desktop ; ensuite les écrans 5 (Contrôler) et 6 (Réparer) sur les commandes déjà livrées.
