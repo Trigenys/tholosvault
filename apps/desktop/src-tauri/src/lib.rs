@@ -6,22 +6,29 @@
 
 pub mod check;
 pub mod commands;
+pub mod diagnostics;
 pub mod driver;
 pub mod library;
 pub mod mount;
 pub mod repair;
+pub mod settings;
+mod store;
 
 use tauri::Manager;
 
 pub use check::Checks;
 pub use library::Library;
 pub use mount::Mounts;
+pub use settings::SettingsStore;
 
 /// Nom du fichier de la bibliothèque dans le dossier de données de l'app.
 pub const LIBRARY_FILE: &str = "library.json";
 
+/// Nom du fichier des réglages dans le dossier de données de l'app.
+pub const SETTINGS_FILE: &str = "settings.json";
+
 /// Enregistre plugins et commandes ; partagé par `run` et les tests (IPC simulé).
-/// L'état `Library` est fourni par l'appelant ; `Checks` (contrôles en cours) et
+/// Les états `Library` et `SettingsStore` sont fournis par l'appelant ; `Checks` (contrôles en cours) et
 /// `Mounts` (lecteurs ouverts, démontés au mieux à la fermeture de l'app) sont créés ici.
 pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
@@ -44,6 +51,11 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             mount::archive_mount,
             mount::archive_unmount,
             mount::mounts_list,
+            settings::settings_get,
+            settings::settings_update,
+            settings::settings_reset,
+            diagnostics::diagnostics_report,
+            diagnostics::diagnostics_export,
         ])
 }
 
@@ -59,6 +71,7 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             app.manage(Library::new(dir.join(LIBRARY_FILE)));
+            app.manage(SettingsStore::new(dir.join(SETTINGS_FILE)));
             Ok(())
         })
         .build(context())

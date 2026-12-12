@@ -95,6 +95,26 @@ nouvelle tentative passe par `fusermount3 -u` (Linux ; le démontage WinFsp n'é
 de l'app ferme tous les lecteurs (`RunEvent::Exit`). Les lecteurs démontés de l'extérieur
 disparaissent de `mounts_list`.
 
+Réglages (`src/settings.rs`, écran 8) — `settings_get()`, `settings_update(settings)`,
+`settings_reset()` renvoient `Settings` : `default_profile` (`mixed`, `documents`, `compressed`,
+proposé par « Nouvelle archive »), `default_reserve_percent` (3, 5 ou 10), `mount_dir` (dossier des
+lecteurs hors Windows ; `null` : `lecteurs/` du cache de l'app ; utilisé par `archive_mount`),
+`usage_statistics` (faux par défaut ; aucune statistique n'est collectée ni envoyée dans cette
+version, le réglage enregistre le choix). Fichier `settings.json` (schéma
+`tholos-desktop-settings/1`, écriture atomique, clé absente = valeur par défaut). Une valeur invalide
+est refusée avec un message et rien n'est écrit ; un fichier illisible est signalé (« Rétablir les
+réglages par défaut »), jamais écrasé par une lecture.
+
+Fichier de diagnostic (`src/diagnostics.rs`) — `diagnostics_report()` renvoie `DiagnosticReport`
+(aperçu) ; `diagnostics_export(dest)` l'écrit en JSON lisible et renvoie `{path, bytes}`. Contenu
+(schéma `tholos-desktop-diagnostic/1`) : versions (`app`), système (`os`, `arch`, `family`),
+composant d'ouverture (`driver`), réglages, pour chaque archive de la liste son nom, son état et
+quelques chiffres (`files`, `archive_bytes`, `parity_percent`, `error`), lecteurs ouverts (nom,
+pilote, taille). Sans secrets : ni contenu, ni noms de fichiers internes, ni racine d'archive,
+emplacement des lecteurs ouverts omis, dossier personnel remplacé par `~` dans tous les chemins et messages.
+Rien n'est envoyé : la personne choisit où l'enregistrer. Des réglages ou une liste illisibles
+n'empêchent pas le rapport (`settings_error`, `library_error`).
+
 La bibliothèque est rangée dans le dossier de données de l'app (`library.json`, écriture atomique) ; elle ne
 contient que des chemins, les chiffres sont relus dans l'archive à chaque affichage. Un fichier illisible
 est signalé, jamais écrasé.

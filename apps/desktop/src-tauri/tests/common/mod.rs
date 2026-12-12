@@ -13,7 +13,7 @@ use tauri::webview::InvokeRequest;
 use tauri::{Manager, WebviewWindow, WebviewWindowBuilder};
 use tempfile::TempDir;
 use vault_core::{pack_dir, Archive, ChunkParams, PackOptions, ParityOptions};
-use vault_desktop_lib::{Library, LIBRARY_FILE};
+use vault_desktop_lib::{Library, SettingsStore, LIBRARY_FILE, SETTINGS_FILE};
 
 #[cfg(windows)]
 pub const LOCAL_ORIGIN: &str = "http://tauri.localhost";
@@ -73,6 +73,7 @@ pub fn main_window(dir: &Path) -> WebviewWindow<MockRuntime> {
         .build(vault_desktop_lib::context())
         .expect("app de test");
     app.manage(Library::new(dir.join(LIBRARY_FILE)));
+    app.manage(SettingsStore::new(dir.join(SETTINGS_FILE)));
     WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
         .expect("fenêtre de test")

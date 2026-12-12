@@ -3,7 +3,6 @@
 //! affichés sont relus à chaque fois dans l'archive (tables seules, L-002).
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -97,18 +96,12 @@ impl Library {
 
     /// Écriture atomique : fichier temporaire voisin puis renommage.
     fn save(&self, data: &LibraryFile) -> Result<(), String> {
-        let dir = self.file.parent().unwrap_or(Path::new("."));
         let write = || -> std::io::Result<()> {
-            fs::create_dir_all(dir)?;
             let body = serde_json::to_vec_pretty(&LibraryFile {
                 schema: SCHEMA.to_string(),
                 archives: data.archives.clone(),
             })?;
-            let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-            tmp.write_all(&body)?;
-            tmp.as_file().sync_all()?;
-            tmp.persist(&self.file).map_err(|e| e.error)?;
-            Ok(())
+            crate::store::write_atomic(&self.file, &body)
         };
         write().map_err(|e| {
             format!(
