@@ -112,7 +112,27 @@ cargo install --locked --path crates/vault-cli
 Rust stable récent requis (voir `rust-version` des crates). Sous Linux, `tholos mount` utilise
 `fusermount3` à l'exécution ; aucune bibliothèque FUSE n'est nécessaire à la compilation.
 
+## 6. App desktop
+
+L'app desktop tholosvault (Mes archives, Nouvelle archive, Contenu d'une archive) est publiée dans la
+même release, sous forme d'installeurs non signés. C'est un **aperçu** : les écrans Contrôler,
+Réparer, Ouvrir comme un lecteur et Réglages arrivent dans les versions suivantes.
+
+| Système | Fichier | Installation |
+|---|---|---|
+| Linux x86_64 (Debian, Ubuntu) | `tholosvault-desktop-vX.Y.Z-linux-x86_64.deb` | `sudo apt install ./tholosvault-desktop-vX.Y.Z-linux-x86_64.deb` |
+| Linux x86_64 (autres) | `tholosvault-desktop-vX.Y.Z-linux-x86_64.AppImage` | `chmod +x` le fichier, puis le lancer |
+| Windows x86_64 | `tholosvault-desktop-vX.Y.Z-windows-x86_64.msi` | double-clic ; SmartScreen : « Informations complémentaires » → « Exécuter quand même » |
+| macOS Apple Silicon | `tholosvault-desktop-vX.Y.Z-macos-arm64.dmg` | glisser l'app dans Applications, puis `xattr -dr com.apple.quarantine /Applications/tholosvault.app` |
+
+Vérifier l'empreinte avant d'installer, comme au § 2 : `SHA256SUMS` couvre aussi ces fichiers.
+L'app utilise le même pilote que `tholos mount` (§ 4) pour ouvrir une archive comme un lecteur.
+Sous Linux, l'app requiert WebKitGTK 4.1 (installé automatiquement par le `.deb`, présent sur les
+bureaux GNOME et KDE récents pour l'AppImage).
+
 ## Désinstaller
 
 Supprimer le binaire `tholos` (et le dossier créé à l'étape 3 sous Windows). tholos n'écrit aucun
-fichier de configuration.
+fichier de configuration. L'app desktop se désinstalle par le gestionnaire du système (`sudo apt
+remove tholosvault`, « Applications installées » sous Windows, corbeille sous macOS) ; sa liste
+d'archives reste dans son dossier de données, les fichiers `.vault` ne sont jamais supprimés.

@@ -4,6 +4,8 @@
 # vX.Y.Z et la release GitHub. Politique : release-please-config.json.
 # Étape 2 : le job `binaries` construit `tholos` sur le commit exact de la
 # release et attache les archives à la release (Linux, Windows, macOS arm64).
+# Étape 4 : le job `desktop` construit les installeurs de l'app desktop (Tauri)
+# sur le même commit et les attache à la même release.
 # Procédure : docs/engineering/releases.md.
 name: Release
 
@@ -13,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       rebuild-tag:
-        description: "Reconstruire et réattacher les binaires d'une release existante (ex. v0.1.0). Vide : comportement normal."
+        description: "Reconstruire et réattacher les binaires et installeurs d'une release existante (ex. v0.1.0). Vide : comportement normal."
         required: false
         type: string
         default: ""
@@ -157,6 +159,166 @@ jobs:
           ASSET_PATH: ${{ steps.package.outputs.path }}
         run: gh release upload "$TAG" "$ASSET_PATH" --clobber --repo "$GITHUB_REPOSITORY"
 
+  # Étape 4 : installeurs de l'app desktop (Tauri 2), non signés (D9), sur le
+  # commit exact de la release. Adapt de `release-tauri-desktop.yml` d'AppFactory
+  # (version WiX, installation / désinstallation silencieuse du MSI, `gh release
+  # upload --clobber`) : ce workflow réutilisable relance lui-même Release Please,
+  # ne produit que le MSI Windows et suppose npm et `src-tauri/target`, alors que
+  # le dépôt utilise pnpm et un workspace Cargo (`target/` à la racine).
+  desktop:
+    name: desktop (${{ matrix.platform }})
+    needs: target
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Runner Linux le plus ancien disponible : glibc plus ancienne, donc
+          # AppImage et .deb utilisables sur davantage de distributions.
+          - platform: linux-x86_64
+            os: ubuntu-22.04
+            bundles: deb,appimage
+          - platform: windows-x86_64
+            os: windows-latest
+            bundles: msi
+          - platform: macos-arm64
+            os: macos-14
+            bundles: dmg
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ needs.target.outputs.tag }}
+      VERSION: ${{ needs.target.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+      BUNDLES: ${{ matrix.bundles }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.target.outputs.ref }}
+          persist-credentials: false
+      - name: Contrôler la version de l'app desktop
+        run: |
+          set -euo pipefail
+          pkg="$(node -p "require('./apps/desktop/package.json').version")"
+          crate="$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/desktop/src-tauri/Cargo.toml | head -n 1)"
+          echo "apps/desktop/package.json : $pkg ; apps/desktop/src-tauri/Cargo.toml : $crate ; release : $VERSION"
+          if [ "$pkg" != "$VERSION" ] || [ "$crate" != "$VERSION" ]; then
+            echo "::error::l'app desktop annonce $pkg (package.json) et $crate (Cargo.toml), la release est $VERSION. Alignez les deux versions (et Cargo.lock) avant de publier (docs/engineering/releases.md)."
+            exit 1
+          fi
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-desktop-${{ matrix.platform }}
+      # patchelf et file : requis par l'empaquetage AppImage (linuxdeploy).
+      - name: Dépendances système de Tauri (webkit2gtk, AppImage)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf file
+      - run: pnpm install --frozen-lockfile
+      # MSI : version WiX à quatre nombres (repris d'AppFactory) ; X.Y.Z publiée
+      # → X.Y.Z.65535, préversion X.Y.Z-rc.N → X.Y.Z.N.
+      - name: Configuration de construction
+        id: config
+        run: |
+          set -euo pipefail
+          config="$RUNNER_TEMP/tauri-release.json"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            if ! [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-([0-9A-Za-z.-]+))?$ ]]; then
+              echo "::error::version « $VERSION » non convertible en version MSI."
+              exit 1
+            fi
+            major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"; pre="${BASH_REMATCH[5]}"
+            if [ "$major" -gt 255 ] || [ "$minor" -gt 255 ] || [ "$patch" -gt 65535 ]; then
+              echo "::error::version « $VERSION » hors des bornes MSI (255.255.65535)."
+              exit 1
+            fi
+            if [ -z "$pre" ]; then
+              revision=65535
+            elif [[ "$pre" =~ (^|\.)([0-9]+)$ ]] && [ "${BASH_REMATCH[2]}" -le 65534 ]; then
+              revision="${BASH_REMATCH[2]}"
+            else
+              revision=0
+            fi
+            printf '{"bundle":{"windows":{"wix":{"version":"%s"}}}}' "$major.$minor.$patch.$revision" > "$config"
+          else
+            printf '{}' > "$config"
+          fi
+          cat "$config"; echo
+          echo "path=$config" >> "$GITHUB_OUTPUT"
+      - name: Construire les installeurs (Tauri, profil release, dépendances verrouillées)
+        env:
+          CONFIG: ${{ steps.config.outputs.path }}
+        run: pnpm --filter desktop exec tauri build --bundles "$BUNDLES" --config "$CONFIG" -- --locked
+      - name: Contrôler et renommer les installeurs
+        id: package
+        run: |
+          set -euo pipefail
+          bundle="target/release/bundle"
+          out="$RUNNER_TEMP/desktop"
+          rm -rf "$out" && mkdir -p "$out"
+          # Exactement un fichier par format attendu, sinon échec explicite.
+          pick() {
+            shopt -s nullglob
+            local found=($1)
+            if [ "${#found[@]}" -ne 1 ]; then
+              echo "::error::attendu un seul fichier $1, trouvé ${#found[@]} : vérifiez la sortie de « tauri build »."
+              exit 1
+            fi
+            cp "${found[0]}" "$out/tholosvault-desktop-$TAG-$PLATFORM.$2"
+          }
+          case "$RUNNER_OS" in
+            Linux)
+              pick "$bundle/deb/*.deb" deb
+              pick "$bundle/appimage/*.AppImage" AppImage
+              deb_version="$(dpkg-deb --field "$out/tholosvault-desktop-$TAG-$PLATFORM.deb" Version)"
+              if [ "$deb_version" != "$VERSION" ]; then
+                echo "::error::le paquet .deb annonce $deb_version, la release est $VERSION."
+                exit 1
+              fi
+              ;;
+            Windows) pick "$bundle/msi/*.msi" msi ;;
+            macOS)
+              pick "$bundle/dmg/*.dmg" dmg
+              hdiutil verify "$out/tholosvault-desktop-$TAG-$PLATFORM.dmg"
+              ;;
+          esac
+          ls -l "$out"
+          echo "dir=$out" >> "$GITHUB_OUTPUT"
+      # Repris d'AppFactory : l'installeur s'installe et se désinstalle sans
+      # interaction (0 ou 3010 = redémarrage demandé).
+      - name: Installer puis désinstaller le MSI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          DIR: ${{ steps.package.outputs.dir }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Get-ChildItem -LiteralPath $env:DIR -Filter '*.msi').FullName
+          foreach ($action in '/i', '/x') {
+            $p = Start-Process msiexec.exe -ArgumentList @($action, ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru -NoNewWindow
+            if ($p.ExitCode -notin @(0, 3010)) { throw "msiexec $action a échoué (code $($p.ExitCode))." }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tholosvault-desktop-${{ matrix.platform }}
+          path: ${{ steps.package.outputs.dir }}/*
+          if-no-files-found: error
+          retention-days: 14
+      # --clobber : relancer le job remplace les installeurs au lieu d'échouer (idempotent).
+      - name: Attacher les installeurs à la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIR: ${{ steps.package.outputs.dir }}
+        run: gh release upload "$TAG" "$DIR"/* --clobber --repo "$GITHUB_REPOSITORY"
+
   # Étape 3 : sommes SHA-256 et section « Installation » des notes de version.
   # Calculées sur les archives réellement attachées à la release (pas sur les
   # artefacts du run) : une reconstruction partielle par `rebuild-tag` garde des
@@ -164,7 +326,7 @@ jobs:
   # ajoutée qu'une fois (repère HTML).
   checksums:
     name: SHA256SUMS et notes de version
-    needs: [target, binaries]
+    needs: [target, binaries, desktop]
     if: ${{ !cancelled() && needs.target.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -173,18 +335,20 @@ jobs:
       TAG: ${{ needs.target.outputs.tag }}
       GH_TOKEN: ${{ github.token }}
       EXPECTED: x86_64-unknown-linux-gnu.tar.gz x86_64-pc-windows-msvc.zip aarch64-apple-darwin.tar.gz
+      EXPECTED_DESKTOP: linux-x86_64.deb linux-x86_64.AppImage windows-x86_64.msi macos-arm64.dmg
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.target.outputs.ref }}
           persist-credentials: false
-      - name: Télécharger les archives attachées à la release
+      - name: Télécharger les archives et installeurs attachés à la release
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/assets"
           # Aucune archive : l'étape suivante l'explique (message actionnable).
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/assets" \
-            --pattern "tholos-$TAG-*.tar.gz" --pattern "tholos-$TAG-*.zip" --clobber \
+            --pattern "tholos-$TAG-*.tar.gz" --pattern "tholos-$TAG-*.zip" \
+            --pattern "tholosvault-desktop-$TAG-*" --clobber \
             || echo "::warning::téléchargement des archives de $TAG incomplet ou vide."
       - name: Calculer SHA256SUMS
         id: sums
@@ -195,8 +359,11 @@ jobs:
           for suffix in $EXPECTED; do
             [ -f "tholos-$TAG-$suffix" ] || missing="$missing tholos-$TAG-$suffix"
           done
+          for suffix in $EXPECTED_DESKTOP; do
+            [ -f "tholosvault-desktop-$TAG-$suffix" ] || missing="$missing tholosvault-desktop-$TAG-$suffix"
+          done
           shopt -s nullglob
-          files=(tholos-"$TAG"-*)
+          files=(tholos-"$TAG"-* tholosvault-desktop-"$TAG"-*)
           if [ "${#files[@]}" -eq 0 ]; then
             echo "::error::aucune archive tholos attachée à $TAG : relancez Release avec rebuild-tag=$TAG."
             exit 1
@@ -223,5 +390,5 @@ jobs:
         env:
           MISSING: ${{ steps.sums.outputs.missing }}
         run: |
-          echo "::error::archives absentes de $TAG : $MISSING. SHA256SUMS ne couvre que les archives présentes ; relancez Release avec rebuild-tag=$TAG une fois la cible corrigée."
+          echo "::error::fichiers absents de $TAG : $MISSING. SHA256SUMS ne couvre que les archives présentes ; relancez Release avec rebuild-tag=$TAG une fois la cible corrigée."
           exit 1

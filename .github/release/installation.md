@@ -22,6 +22,14 @@ shasum -a 256 --check --ignore-missing SHA256SUMS  # macOS
 Get-FileHash .\tholos-{{TAG}}-x86_64-pc-windows-msvc.zip -Algorithm SHA256
 ```
 
+**App desktop (aperçu)** — installeurs non signés, couverts par `SHA256SUMS` :
+
+| Système | Installeur |
+|---|---|
+| Linux x86_64 | `tholosvault-desktop-{{TAG}}-linux-x86_64.deb` ou `….AppImage` |
+| Windows x86_64 | `tholosvault-desktop-{{TAG}}-windows-x86_64.msi` |
+| macOS Apple Silicon (arm64) | `tholosvault-desktop-{{TAG}}-macos-arm64.dmg` |
+
 Binaires non signés : macOS (Gatekeeper) et Windows (SmartScreen) affichent un avertissement au
 premier lancement ; la marche à suivre est dans le guide. Le montage (`tholos mount`) exige fuse3
 sous Linux et WinFsp sous Windows ; il n'est pas encore pris en charge sous macOS.
