@@ -390,11 +390,19 @@ fn default_mountpoint(
     Err("trop de lecteurs ouverts pour cette archive : fermez-en un puis réessayez.".into())
 }
 
+/// Dossier parent des lecteurs : réglage « emplacement des lecteurs », sinon
+/// `lecteurs/` dans le cache de l'app. Des réglages illisibles bloquent
+/// l'ouverture avec leur message (plutôt qu'un emplacement inattendu).
 fn default_root<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
-    app.path()
+    let cache = app
+        .path()
         .app_cache_dir()
         .map(|d| d.join(MOUNT_DIR))
-        .map_err(|e| format!("dossier de l'app introuvable ({e}) : indiquez un dossier vide."))
+        .map_err(|e| format!("dossier de l'app introuvable ({e}) : indiquez un dossier vide."))?;
+    match app.try_state::<crate::settings::SettingsStore>() {
+        Some(store) => Ok(store.get()?.mount_root(&cache)),
+        None => Ok(cache),
+    }
 }
 
 /// Ouvre une archive comme un lecteur, en lecture seule.
