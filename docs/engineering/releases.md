@@ -1,6 +1,6 @@
 # Publier une version de tholosvault
 
-Statut : chaîne de release en cours de construction (étapes 1 à 3 sur 4). Cadrage : MVP = lien GitHub
+Statut : chaîne de release complète (étapes 1 à 4), à éprouver par la première publication `v0.1.0`. Cadrage : MVP = lien GitHub
 Releases, binaires non signés (décision D9 de `docs/produit/cadrage-surfaces.md`).
 
 ## Étapes de la chaîne
@@ -10,7 +10,7 @@ Releases, binaires non signés (décision D9 de `docs/produit/cadrage-surfaces.m
 | 1 | Versionnage sémantique et `CHANGELOG.md` (Release Please via AppFactory) | fait |
 | 2 | Binaires `tholos` Linux x86_64, Windows x86_64, macOS arm64 attachés à la release | fait (job `binaries`) |
 | 3 | Sommes SHA-256, notes de version, installation documentée (`docs/installation.md`) | fait (job `checksums`) |
-| 4 | Binaire de l'app desktop dans la release | quand la desktop existe |
+| 4 | Installeurs de l'app desktop (Linux, Windows, macOS arm64) attachés à la release | fait (job `desktop`) |
 
 ## Fonctionnement (étape 1)
 
@@ -107,12 +107,43 @@ Décision (reuse-first) : **Adopt** de `sha256sum` (coreutils) et de `gh release
 le job `binaries` ; aucune action tierce. La section d'installation vient s'ajouter aux notes de
 Release Please au lieu de les remplacer : le changelog reste la seule source des changements.
 
+## Installeurs de l'app desktop (étape 4)
+
+En parallèle de `binaries`, le job `desktop` construit l'app desktop (`apps/desktop`, Tauri 2) sur le
+commit exact de la release, avec `tauri build` (profil release, `cargo --locked`, `pnpm install
+--frozen-lockfile`) :
+
+| Plateforme | Runner | Fichiers attachés |
+|---|---|---|
+| Linux x86_64 | `ubuntu-22.04` | `tholosvault-desktop-vX.Y.Z-linux-x86_64.deb`, `…-linux-x86_64.AppImage` |
+| Windows x86_64 | `windows-latest` | `tholosvault-desktop-vX.Y.Z-windows-x86_64.msi` |
+| macOS arm64 | `macos-14` | `tholosvault-desktop-vX.Y.Z-macos-arm64.dmg` |
+
+Contrôles avant attache : versions de `apps/desktop/package.json` et
+`apps/desktop/src-tauri/Cargo.toml` égales à celle de la release (échec actionnable sinon) ; un seul
+fichier par format ; version du `.deb` (`dpkg-deb`) ; intégrité du `.dmg` (`hdiutil verify`) ;
+installation puis désinstallation silencieuses du `.msi` (`msiexec /qn`). Le runner Linux le plus
+ancien (`ubuntu-22.04`) est retenu pour que l'AppImage et le `.deb` démarrent sur des distributions
+à glibc plus ancienne. Installeurs non signés (D9).
+
+Le job `checksums` attend aussi `desktop` : `SHA256SUMS` couvre les archives `tholos-…` **et** les
+installeurs `tholosvault-desktop-…`, et signale tout fichier attendu manquant. `rebuild-tag`
+reconstruit aussi les installeurs.
+
+Décision (reuse-first) : **Adapt** de `release-tauri-desktop.yml` d'AppFactory (commit `bf245d3`) —
+version WiX à quatre nombres (`X.Y.Z` → `X.Y.Z.65535`), installation / désinstallation silencieuse du
+MSI, attache par `gh release upload --clobber`. Pas d'appel direct : ce workflow réutilisable relance
+lui-même Release Please (doublon du job `release`), ne produit que le MSI Windows, et suppose npm et
+`src-tauri/target`, alors que le dépôt utilise pnpm et un workspace Cargo (`target/` à la racine).
+`tauri-action` est écarté pour la même raison de création de release et parce que `gh release
+upload` suffit.
+
 ## Versions des crates
 
 Les crates sont en `0.1.0`, la version de la première release : rien à aligner pour `v0.1.0`.
 Pour les versions suivantes, **avant de fusionner la PR de release**, aligner `version` de
-`crates/vault-cli/Cargo.toml` (et `Cargo.lock`, par `cargo update -p vault-cli`) sur la version
-proposée. Sinon le contrôle de version du job `binaries` échoue et aucun binaire n'est attaché ;
+`crates/vault-cli/Cargo.toml`, `apps/desktop/src-tauri/Cargo.toml` et `apps/desktop/package.json`
+(et `Cargo.lock`, par `cargo update -p vault-cli -p vault-desktop`) sur la version proposée. Sinon le contrôle de version du job `binaries` échoue et aucun binaire n'est attaché ;
 corriger alors la version sur `main`, puis relancer avec `rebuild-tag` n'est **pas** possible (le tag
 pointe l'ancien commit) : il faut publier un correctif `X.Y.Z+1`.
 
@@ -122,7 +153,7 @@ pointe l'ancien commit) : il faut publier un correctif `X.Y.Z+1`.
 2. Attendre la PR de release « chore(main): release 0.1.0 » ouverte par Release Please.
 3. La relire puis la fusionner : le tag `v0.1.0` et la release GitHub sont créés.
 
-Les binaires sont attachés quelques minutes après la création de la release (job `binaries`),
-puis `SHA256SUMS` et la section « Installation » des notes (job `checksums`).
+Les binaires et les installeurs desktop sont attachés quelques minutes après la création de la
+release (jobs `binaries` et `desktop`), puis `SHA256SUMS` et la section « Installation » des notes (job `checksums`).
 **Fusionner le workflow de l'étape 2 avant la PR de release** : sinon `v0.1.0` est publiée sans
 binaires (rattrapable ensuite avec `rebuild-tag`).
