@@ -115,6 +115,16 @@ emplacement des lecteurs ouverts omis, dossier personnel remplacé par `~` dans 
 Rien n'est envoyé : la personne choisit où l'enregistrer. Des réglages ou une liste illisibles
 n'empêchent pas le rapport (`settings_error`, `library_error`).
 
+Dernier contrôle (`src/library.rs`) — chaque `LibraryItem` porte `last_check` (`at` en secondes
+Unix, `source` : `quick_check`, `full_check` ou `repair`, `healthy`, `repairable`, `damaged_chunks`,
+`affected_files`, `file_len`, `file_modified_ms`), `stale` et `status` : `healthy` (« En bon état »),
+`needs_repair` (« À réparer »), `unchecked` (jamais contrôlée, ou fichier modifié depuis : taille ou
+date différentes, `stale` vrai), `unreadable`. `archive_check` (bilan complet, pas un contrôle annulé)
+et `archive_repair` rangent leur résultat si l'archive est dans la bibliothèque ; contrôler une
+archive hors de la liste n'y ajoute rien. Une altération silencieuse du disque ne change ni la taille
+ni la date : seul un nouveau contrôle la révèle. Clé `checks` ajoutée au fichier (schéma inchangé,
+fichiers antérieurs lus tels quels) ; retirer une archive oublie son contrôle.
+
 La bibliothèque est rangée dans le dossier de données de l'app (`library.json`, écriture atomique) ; elle ne
 contient que des chemins, les chiffres sont relus dans l'archive à chaque affichage. Un fichier illisible
 est signalé, jamais écrasé.

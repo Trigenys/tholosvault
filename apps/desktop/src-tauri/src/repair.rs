@@ -18,7 +18,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use tauri::State;
 use vault_core::{repair_file, scan_file, Archive, Damage, Error};
+
+use crate::library::{CheckSource, LastCheck, Library};
 
 /// Demande de réparation.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -266,10 +269,41 @@ pub fn run_repair(req: &RepairRequest) -> Result<RepairOutcome, String> {
     Ok(outcome)
 }
 
-/// Répare une archive par sa réserve de secours, hors du fil de l'UI.
+impl RepairOutcome {
+    /// Résultat à ranger dans la bibliothèque : la réparation contrôle tout
+    /// l'archive, elle vaut « Dernier contrôle ».
+    pub fn to_last_check(&self, path: &str) -> LastCheck {
+        let (damaged, affected) = match self.status {
+            RepairStatus::NothingToDo | RepairStatus::Repaired => (0, 0),
+            RepairStatus::Unrepairable => (
+                self.damaged_chunks.len() as u64,
+                self.unrecoverable_files.len() as u64,
+            ),
+        };
+        LastCheck::now(
+            path,
+            CheckSource::Repair,
+            self.healthy_after,
+            self.healthy_after,
+            damaged,
+            affected,
+        )
+    }
+}
+
+/// Répare une archive par sa réserve de secours, hors du fil de l'UI ; le
+/// bilan est rangé dans la bibliothèque si l'archive y figure.
 #[tauri::command]
-pub async fn archive_repair(request: RepairRequest) -> Result<RepairOutcome, String> {
-    tauri::async_runtime::spawn_blocking(move || run_repair(&request))
+pub async fn archive_repair(
+    library: State<'_, Library>,
+    request: RepairRequest,
+) -> Result<RepairOutcome, String> {
+    let path = request.path.clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || run_repair(&request))
         .await
-        .map_err(|e| format!("la réparation a été interrompue : {e}."))?
+        .map_err(|e| format!("la réparation a été interrompue : {e}."))??;
+    if let Err(e) = library.record_check(&path, outcome.to_last_check(&path)) {
+        eprintln!("tholosvault : {e}");
+    }
+    Ok(outcome)
 }

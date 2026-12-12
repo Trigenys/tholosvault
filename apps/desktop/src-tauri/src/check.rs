@@ -23,6 +23,7 @@ use tauri::State;
 use vault_core::Archive;
 
 use crate::commands::open;
+use crate::library::{CheckSource, LastCheck, Library};
 
 /// Morceaux tirés par la vérification rapide (même valeur que `tholos verify --quick`).
 pub const QUICK_SAMPLE: usize = 64;
@@ -289,11 +290,30 @@ fn build_report(
     }
 }
 
+impl CheckReport {
+    /// Résultat à ranger dans la bibliothèque (« Dernier contrôle »).
+    pub fn to_last_check(&self, path: &str) -> LastCheck {
+        LastCheck::now(
+            path,
+            match self.mode {
+                CheckMode::Quick => CheckSource::QuickCheck,
+                CheckMode::Full => CheckSource::FullCheck,
+            },
+            self.healthy,
+            self.repairable,
+            self.damaged_chunks.len() as u64,
+            self.affected_files.len() as u64,
+        )
+    }
+}
+
 /// Contrôle une archive hors du fil de l'UI ; progression sur `on_event`.
-/// Renvoie le bilan, ou `null` si la personne a annulé.
+/// Renvoie le bilan, ou `null` si la personne a annulé. Un bilan est rangé
+/// dans la bibliothèque si l'archive y figure (un contrôle annulé, non).
 #[tauri::command]
 pub async fn archive_check(
     checks: State<'_, Checks>,
+    library: State<'_, Library>,
     path: String,
     mode: CheckMode,
     on_event: Channel<CheckEvent>,
@@ -315,7 +335,15 @@ pub async fn archive_check(
     .await
     .map_err(|e| format!("le contrôle a été interrompu : {e}."));
     checks.finish(&key);
-    result?
+    let report = result??;
+    if let Some(r) = &report {
+        // Bilan renvoyé même si la bibliothèque ne peut être écrite : le
+        // prochain contrôle réessaiera de le ranger.
+        if let Err(e) = library.record_check(&key, r.to_last_check(&key)) {
+            eprintln!("tholosvault : {e}");
+        }
+    }
+    Ok(report)
 }
 
 /// Demande l'arrêt du contrôle en cours sur `path` ; faux si aucun ne tourne.
