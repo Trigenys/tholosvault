@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tauri::State;
-use vault_core::{merkle, pack_dir, scan_dir, Archive, ContentProfile};
+use vault_core::{merkle, scan_dir, Archive};
 
 use crate::library::{Library, LibraryItem};
 
@@ -171,7 +171,7 @@ pub struct CreatedArchive {
     pub item: LibraryItem,
 }
 
-fn source_dir(path: &str) -> Result<PathBuf, String> {
+pub(crate) fn source_dir(path: &str) -> Result<PathBuf, String> {
     let dir = PathBuf::from(path);
     if !dir.is_dir() {
         return Err(format!(
@@ -181,59 +181,10 @@ fn source_dir(path: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Construit l'archive (bloquant) ; partie sans état de `archive_create`.
+/// Construit l'archive (bloquant, sans progression ni annulation) ; partie
+/// sans état de `archive_create` (voir `create::run_create`).
 pub fn build_archive(req: &CreateRequest) -> Result<vault_core::PackSummary, String> {
-    let profile: ContentProfile = req.profile.parse()?;
-    let src = source_dir(&req.source)?;
-    let dest = PathBuf::from(&req.dest);
-    if dest.as_os_str().is_empty() {
-        return Err("choisissez où enregistrer l'archive.".into());
-    }
-    if dest.is_dir() {
-        return Err(format!(
-            "« {} » est un dossier : choisissez un nom de fichier pour l'archive.",
-            req.dest
-        ));
-    }
-    if dest.exists() && !req.replace {
-        return Err(format!(
-            "« {} » existe déjà. Choisissez un autre nom ou confirmez le remplacement.",
-            req.dest
-        ));
-    }
-    let stats =
-        scan_dir(&src).map_err(|e| format!("impossible de parcourir « {} » : {e}.", req.source))?;
-    if stats.files == 0 {
-        return Err(format!(
-            "le dossier « {} » ne contient aucun fichier à archiver.",
-            req.source
-        ));
-    }
-    pack_dir(&src, &dest, &profile.pack_options(req.reserve_percent)).map_err(|e| {
-        format!(
-            "la création de l'archive a échoué : {e}. Aucun fichier existant n'a été modifié ;              vérifiez la place disponible et les droits d'écriture, puis réessayez."
-        )
-    })
-}
-
-/// Crée une archive puis l'ajoute à la bibliothèque. La construction tourne
-/// hors du fil de l'UI ; un fichier existant n'est remplacé que sur demande,
-/// et seulement une fois la nouvelle archive complète (écriture atomique du cœur).
-#[tauri::command]
-pub async fn archive_create(
-    library: State<'_, Library>,
-    request: CreateRequest,
-) -> Result<CreatedArchive, String> {
-    let req = request.clone();
-    let summary = tauri::async_runtime::spawn_blocking(move || build_archive(&req))
-        .await
-        .map_err(|e| format!("la création de l'archive a été interrompue : {e}."))??;
-    let item = library.add(&request.dest)?;
-    Ok(CreatedArchive {
-        files: summary.files,
-        input_bytes: summary.input_bytes,
-        archive_bytes: summary.archive_bytes,
-        parity_bytes: summary.parity_bytes,
-        item,
-    })
+    let never = std::sync::atomic::AtomicBool::new(false);
+    crate::create::run_create(req, &never, &mut |_| {})
+        .map(|s| s.expect("aucune annulation demandée"))
 }
