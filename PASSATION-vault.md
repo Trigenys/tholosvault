@@ -834,3 +834,45 @@
   le job CI desktop. Écrans 2, 5, 6, 7 et 8 à construire selon la maquette validée.
 - Prochain livrable conseillé : PR cœur « progression et annulation de `pack_dir` », puis (b) côté
   desktop ; ensuite les écrans 5 (Contrôler) et 6 (Réparer) sur les commandes déjà livrées.
+
+## 2026-12-13 14:22 — Routine quotidienne : desktop (progression de la création, historique), cœur (progression de pack_dir)
+
+- Base : `main` a43dae1 (inchangé depuis le 2026-12-10). PR ouvertes au départ : #119 à #131 (routines
+  du 2026-12-10 et du 2026-12-12), #36 (release 0.1.0), R&D (#83, #86, #89, #90, #103, #108, #118).
+  Aucune n'a été touchée. Fichiers verrouillés non touchés : `vault-core/src/{lib,error,parity,reader}.rs`
+  (#83, #89, #90, #120), `lessons-learned.md` (#83, #89), `ci.yml` (#89, #103), `README.md` (#89).
+  Aucun fichier de `apps/desktop/src/` modifié (côté Rust uniquement).
+- Chaîne de release complète depuis #128 : la routine a donc livré trois PR desktop / cœur. Ordre de
+  fusion : #132 (indépendante, base `main`) ; #120 → … → #130 → #133 → #134 ; celle-ci après #131.
+  - #132 https://github.com/Trigenys/tholosvault/pull/132 — `feat/core-construction-progression` :
+    `writer::pack_dir_progress` (`PackEvent` : parcours, morceau lu, fichier terminé, étapes tables /
+    parité / finalisation ; `ControlFlow::Break` → `Ok(None)`, temporaire retiré, cible intacte) ;
+    `pack_dir` délègue, octets identiques (testé). Parité non interruptible (`parity.rs` verrouillé).
+  - #133 https://github.com/Trigenys/tholosvault/pull/133 — `feat/desktop-creation-progression` (sur
+    #130 + fusion de #132) : `archive_create(request, onEvent?)` (canal facultatif, l'écran actuel
+    reste compatible ; événements started / progress ≤ 200 / step / finished / cancelled ; `null` si
+    annulée), `archive_create_cancel(dest)`, `run_create`.
+  - #134 https://github.com/Trigenys/tholosvault/pull/134 — `feat/desktop-historique` (sur #133) :
+    `history_list(limit?)` / `history_clear()`, `history.json` borné à 500, phrases dans le
+    vocabulaire de l'interface, branché sur création, contrôle, réparation, ouverture, fermeture ;
+    un échec d'historique n'échoue jamais l'action ; fichier illisible mis de côté.
+- Preuves : dépendances Tauri et fuse3 installées. Sur #134 (pile complète) : fmt OK, clippy
+  `-D warnings` 0 (workspace), 297 tests verts, 6 ignorés (pile #130 : 283 ; `main` + #132 : 243) ;
+  tests montés réels 4/4, aucun montage résiduel. CI de #132 verte (rust, desktop, bench, Linux et
+  Windows). Bench : non concerné, aucun seuil touché.
+- Quasi-incidents (à consigner dans `lessons-learned.md` quand #83 et #89 l'auront libéré) :
+  (1) identité git de l'environnement toujours « Claude » : commits faits avec l'identité neutre
+  locale `Routine tholosvault` (prévention du 2026-12-12 appliquée) ; (2) pied de page
+  d'attribution réinjecté dans les corps de #132 à #135 même après mise à jour (I-011) : à retirer à
+  la main dans l'interface GitHub.
+- Release : étapes 1 à 4 livrées (#32, #119, #124, #128), non éprouvées. À faire par le mainteneur :
+  fusionner #119 → #124 → #128, **puis** relire et fusionner #36 (crée `v0.1.0` ; binaires,
+  installeurs, SHA256SUMS et notes suivent). Aucun tag créé par la routine.
+- Desktop, commandes Rust : toutes celles du cadrage sont faites — bibliothèque, contenu, création
+  avec progression et annulation, contrôle, réparation, pilote, lecteurs, réglages, diagnostic,
+  dernier contrôle, historique. Restent : écrans 2, 5, 6, 7, 8 et branchement de la progression sur
+  l'écran 3 (maquette validée ; la routine ne touche pas aux écrans) ; tests montés et fuse3 dans le
+  job CI desktop (quand `ci.yml` sera libéré) ; historique dans le fichier de diagnostic (à décider).
+- Prochain livrable conseillé : écrans 5 (Contrôler) et 6 (Réparer) selon la maquette, puis
+  branchement de « Annuler » et de la progression sur l'écran 3 ; côté release, rien avant la fusion
+  de la chaîne par le mainteneur.
