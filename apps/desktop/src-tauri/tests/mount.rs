@@ -165,6 +165,18 @@ fn mount_reads_through_the_kernel_then_unmounts_through_ipc() {
         json!([])
     );
     assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+
+    // Historique : ouverture puis fermeture, la plus récente d'abord ; le
+    // refus de la seconde ouverture n'y figure pas.
+    let history = invoke(&window, "history_list", json!({})).unwrap();
+    let kinds: Vec<&str> = history
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["closed", "opened"]);
+    assert_eq!(history[1]["name"], "photos.vault");
 }
 
 #[cfg(target_os = "linux")]

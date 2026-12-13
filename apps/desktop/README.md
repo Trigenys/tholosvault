@@ -32,7 +32,8 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | Réparer (écran 6, réserve de secours locale) | commande Rust faite (`archive_repair`) ; écran à faire |
 | Ouvrir comme un lecteur / Fermer (écran 7, lecture seule) | commandes Rust faites (`archive_mount`, `archive_unmount`, `mounts_list`) ; écran à faire |
 | Détection du composant d'ouverture (écrans 2 et 8 : pilote de montage) | commande Rust faite (`mount_driver_status`) ; écran à faire |
-| Paramètres, Journal / Diagnostics | à faire |
+| Nouvelle archive : progression par étape et « Annuler » (écran 3) | commandes Rust faites (`archive_create` avec `onEvent`, `archive_create_cancel`) ; branchement de l'écran à faire |
+| Réglages et aide (écran 8) : réglages, fichier de diagnostic, historique en phrases simples | commandes Rust faites (`settings_*`, `diagnostics_*`, `history_list`, `history_clear`) ; écran à faire |
 
 ## Commandes Tauri
 
@@ -45,6 +46,7 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | `folder_stats(path)` | Fichiers et taille d'un dossier avant archivage | `scan_dir` |
 | `archive_create(request, onEvent?)` | Crée une archive (profil de contenu, réserve de secours), refuse d'écraser sans `replace`, puis l'ajoute à la bibliothèque ; hors du fil de l'UI ; si `onEvent` (`Channel`) est fourni, événements `started` (étapes prévues), `progress` (≤ 200, fichiers et octets lus), `step` (`tables`, `reserve`, `finishing`), `finished`, `cancelled` ; renvoie `null` si annulée (rien créé ni remplacé) | `ContentProfile::pack_options`, `writer::pack_dir_progress` |
 | `archive_create_cancel(dest)` | Demande l'arrêt de la création vers `dest` (vrai s'il y en avait une) ; le calcul de la réserve de secours, une fois commencé, va à son terme avant l'arrêt | — |
+| `history_list(limit?)` / `history_clear()` | Historique en phrases simples (écran 8) : création, création annulée, contrôle, réparation, ouverture comme un lecteur, fermeture ; le plus récent d'abord, 500 entrées au plus, `history.json` ; sans contenu, racine ni empreinte. Un échec d'écriture de l'historique n'échoue jamais l'action | — |
 | `archive_check(path, mode, onEvent)` | Contrôle rapide (`"quick"` : tables, CRC des shards, 64 morceaux) ou complet (`"full"`), hors du fil de l'UI ; événements sur un `Channel` ; renvoie le bilan ou `null` si annulé | `Archive::verify_quick_with`, `verify_with`, `files_using_chunks` |
 | `archive_check_cancel(path)` | Demande l'arrêt du contrôle en cours (vrai s'il y en avait un) | — |
 | `archive_repair(request)` | Répare par la réserve de secours locale, copie de sécurité préalable sur demande, bilan réparés / non récupérables | `Archive::verify`, `scan_file`, `repair_file` |

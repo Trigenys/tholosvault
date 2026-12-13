@@ -23,6 +23,7 @@ use tauri::State;
 use vault_core::Archive;
 
 use crate::commands::open;
+use crate::history::{History, HistoryKind};
 use crate::library::{CheckSource, LastCheck, Library};
 
 /// Morceaux tirés par la vérification rapide (même valeur que `tholos verify --quick`).
@@ -314,6 +315,7 @@ impl CheckReport {
 pub async fn archive_check(
     checks: State<'_, Checks>,
     library: State<'_, Library>,
+    history: State<'_, History>,
     path: String,
     mode: CheckMode,
     on_event: Channel<CheckEvent>,
@@ -337,6 +339,16 @@ pub async fn archive_check(
     checks.finish(&key);
     let report = result??;
     if let Some(r) = &report {
+        let what = match r.mode {
+            CheckMode::Quick => "Contrôle rapide",
+            CheckMode::Full => "Contrôle complet",
+        };
+        history.note(
+            HistoryKind::Checked,
+            &key,
+            r.healthy,
+            format!("{what} : {}", r.message),
+        );
         // Bilan renvoyé même si la bibliothèque ne peut être écrite : le
         // prochain contrôle réessaiera de le ranger.
         if let Err(e) = library.record_check(&key, r.to_last_check(&key)) {
