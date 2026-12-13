@@ -27,6 +27,7 @@ use vault_core::writer::{pack_dir_progress, PackEvent, PackStep};
 use vault_core::{scan_dir, ContentProfile, PackSummary};
 
 use crate::commands::{source_dir, CreateRequest, CreatedArchive};
+use crate::history::{files_phrase, human_bytes, History, HistoryKind};
 use crate::library::Library;
 
 /// Nombre maximal d'événements `progress` par création (hors dernier) :
@@ -258,6 +259,7 @@ pub async fn archive_create<R: tauri::Runtime>(
     webview: tauri::Webview<R>,
     library: State<'_, Library>,
     creations: State<'_, Creations>,
+    history: State<'_, History>,
     request: CreateRequest,
     on_event: Option<JavaScriptChannelId>,
 ) -> Result<Option<CreatedArchive>, String> {
@@ -277,8 +279,25 @@ pub async fn archive_create<R: tauri::Runtime>(
     .map_err(|e| format!("la création de l'archive a été interrompue : {e}."));
     creations.finish(&request.dest);
     let Some(summary) = result?? else {
+        history.note(
+            HistoryKind::CreateCancelled,
+            &request.dest,
+            true,
+            "Création annulée : aucun fichier n'a été créé ni remplacé.".into(),
+        );
         return Ok(None);
     };
+    history.note(
+        HistoryKind::Created,
+        &request.dest,
+        true,
+        format!(
+            "Archive créée : {}, {} au départ, {} sur le disque, réserve de secours comprise.",
+            files_phrase(summary.files),
+            human_bytes(summary.input_bytes),
+            human_bytes(summary.archive_bytes)
+        ),
+    );
     let item = library.add(&request.dest)?;
     Ok(Some(CreatedArchive {
         files: summary.files,

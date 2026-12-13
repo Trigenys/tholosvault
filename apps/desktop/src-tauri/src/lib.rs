@@ -9,6 +9,7 @@ pub mod commands;
 pub mod create;
 pub mod diagnostics;
 pub mod driver;
+pub mod history;
 pub mod library;
 pub mod mount;
 pub mod repair;
@@ -19,6 +20,7 @@ use tauri::Manager;
 
 pub use check::Checks;
 pub use create::Creations;
+pub use history::History;
 pub use library::Library;
 pub use mount::Mounts;
 pub use settings::SettingsStore;
@@ -26,18 +28,22 @@ pub use settings::SettingsStore;
 /// Nom du fichier de la bibliothèque dans le dossier de données de l'app.
 pub const LIBRARY_FILE: &str = "library.json";
 
+/// Nom du fichier de l'historique dans le dossier de données de l'app.
+pub const HISTORY_FILE: &str = "history.json";
+
 /// Nom du fichier des réglages dans le dossier de données de l'app.
 pub const SETTINGS_FILE: &str = "settings.json";
 
 /// Enregistre plugins et commandes ; partagé par `run` et les tests (IPC simulé).
 /// Les états `Library` et `SettingsStore` sont fournis par l'appelant ; `Checks` (contrôles en cours),
-/// `Creations` (créations en cours) et
+/// `Creations` (créations en cours), `History` (historique, relié à son fichier par `run`) et
 /// `Mounts` (lecteurs ouverts, démontés au mieux à la fermeture de l'app) sont créés ici.
 pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(Checks::default())
         .manage(Creations::default())
+        .manage(History::default())
         .manage(Mounts::default())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
@@ -61,6 +67,8 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             settings::settings_reset,
             diagnostics::diagnostics_report,
             diagnostics::diagnostics_export,
+            history::history_list,
+            history::history_clear,
         ])
 }
 
@@ -77,6 +85,9 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             app.manage(Library::new(dir.join(LIBRARY_FILE)));
             app.manage(SettingsStore::new(dir.join(SETTINGS_FILE)));
+            if let Err(e) = app.state::<History>().attach(dir.join(HISTORY_FILE)) {
+                eprintln!("tholosvault : {e}");
+            }
             Ok(())
         })
         .build(context())

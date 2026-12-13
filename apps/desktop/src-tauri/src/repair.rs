@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use vault_core::{repair_file, scan_file, Archive, Damage, Error};
 
+use crate::history::{History, HistoryKind};
 use crate::library::{CheckSource, LastCheck, Library};
 
 /// Demande de réparation.
@@ -296,6 +297,7 @@ impl RepairOutcome {
 #[tauri::command]
 pub async fn archive_repair(
     library: State<'_, Library>,
+    history: State<'_, History>,
     request: RepairRequest,
 ) -> Result<RepairOutcome, String> {
     let path = request.path.clone();
@@ -305,5 +307,11 @@ pub async fn archive_repair(
     if let Err(e) = library.record_check(&path, outcome.to_last_check(&path)) {
         eprintln!("tholosvault : {e}");
     }
+    history.note(
+        HistoryKind::Repaired,
+        &path,
+        outcome.healthy_after,
+        format!("Réparation : {}", outcome.message),
+    );
     Ok(outcome)
 }

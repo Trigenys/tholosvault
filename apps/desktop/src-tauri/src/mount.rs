@@ -412,9 +412,24 @@ pub async fn archive_mount<R: tauri::Runtime>(
     request: MountRequest,
 ) -> Result<MountInfo, String> {
     let root = default_root(&app)?;
-    tauri::async_runtime::spawn_blocking(move || app.state::<Mounts>().mount(&request, &root))
-        .await
-        .map_err(|e| format!("l'ouverture a été interrompue : {e}."))?
+    let handle = app.clone();
+    let info = tauri::async_runtime::spawn_blocking(move || {
+        handle.state::<Mounts>().mount(&request, &root)
+    })
+    .await
+    .map_err(|e| format!("l'ouverture a été interrompue : {e}."))??;
+    if let Some(history) = app.try_state::<crate::history::History>() {
+        history.note(
+            crate::history::HistoryKind::Opened,
+            &info.path,
+            true,
+            format!(
+                "Ouverte comme un lecteur, en lecture seule ({}).",
+                crate::history::files_phrase(info.files)
+            ),
+        );
+    }
+    Ok(info)
 }
 
 /// Ferme le lecteur d'une archive.
@@ -423,9 +438,20 @@ pub async fn archive_unmount<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     path: String,
 ) -> Result<UnmountOutcome, String> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<Mounts>().unmount(&path))
-        .await
-        .map_err(|e| format!("la fermeture a été interrompue : {e}."))?
+    let handle = app.clone();
+    let outcome =
+        tauri::async_runtime::spawn_blocking(move || handle.state::<Mounts>().unmount(&path))
+            .await
+            .map_err(|e| format!("la fermeture a été interrompue : {e}."))??;
+    if let Some(history) = app.try_state::<crate::history::History>() {
+        history.note(
+            crate::history::HistoryKind::Closed,
+            &outcome.path,
+            true,
+            "Lecteur fermé.".into(),
+        );
+    }
+    Ok(outcome)
 }
 
 /// Archives ouvertes comme lecteurs.
