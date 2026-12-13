@@ -43,7 +43,8 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | `list_entries(path)` | Table des fichiers (chemin, taille, morceaux, racine) | `Archive::files` |
 | `library_list` / `library_add(path)` / `library_remove(path)` | Bibliothèque persistée ; l'ajout ouvre l'archive d'abord, le retrait ne touche jamais au fichier | `Archive::open` |
 | `folder_stats(path)` | Fichiers et taille d'un dossier avant archivage | `scan_dir` |
-| `archive_create(request)` | Crée une archive (profil de contenu, réserve de secours), refuse d'écraser sans `replace`, puis l'ajoute à la bibliothèque | `ContentProfile::pack_options`, `pack_dir` |
+| `archive_create(request, onEvent?)` | Crée une archive (profil de contenu, réserve de secours), refuse d'écraser sans `replace`, puis l'ajoute à la bibliothèque ; hors du fil de l'UI ; si `onEvent` (`Channel`) est fourni, événements `started` (étapes prévues), `progress` (≤ 200, fichiers et octets lus), `step` (`tables`, `reserve`, `finishing`), `finished`, `cancelled` ; renvoie `null` si annulée (rien créé ni remplacé) | `ContentProfile::pack_options`, `writer::pack_dir_progress` |
+| `archive_create_cancel(dest)` | Demande l'arrêt de la création vers `dest` (vrai s'il y en avait une) ; le calcul de la réserve de secours, une fois commencé, va à son terme avant l'arrêt | — |
 | `archive_check(path, mode, onEvent)` | Contrôle rapide (`"quick"` : tables, CRC des shards, 64 morceaux) ou complet (`"full"`), hors du fil de l'UI ; événements sur un `Channel` ; renvoie le bilan ou `null` si annulé | `Archive::verify_quick_with`, `verify_with`, `files_using_chunks` |
 | `archive_check_cancel(path)` | Demande l'arrêt du contrôle en cours (vrai s'il y en avait un) | — |
 | `archive_repair(request)` | Répare par la réserve de secours locale, copie de sécurité préalable sur demande, bilan réparés / non récupérables | `Archive::verify`, `scan_file`, `repair_file` |

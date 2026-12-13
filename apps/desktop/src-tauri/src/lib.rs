@@ -6,6 +6,7 @@
 
 pub mod check;
 pub mod commands;
+pub mod create;
 pub mod diagnostics;
 pub mod driver;
 pub mod library;
@@ -17,6 +18,7 @@ mod store;
 use tauri::Manager;
 
 pub use check::Checks;
+pub use create::Creations;
 pub use library::Library;
 pub use mount::Mounts;
 pub use settings::SettingsStore;
@@ -28,12 +30,14 @@ pub const LIBRARY_FILE: &str = "library.json";
 pub const SETTINGS_FILE: &str = "settings.json";
 
 /// Enregistre plugins et commandes ; partagé par `run` et les tests (IPC simulé).
-/// Les états `Library` et `SettingsStore` sont fournis par l'appelant ; `Checks` (contrôles en cours) et
+/// Les états `Library` et `SettingsStore` sont fournis par l'appelant ; `Checks` (contrôles en cours),
+/// `Creations` (créations en cours) et
 /// `Mounts` (lecteurs ouverts, démontés au mieux à la fermeture de l'app) sont créés ici.
 pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(Checks::default())
+        .manage(Creations::default())
         .manage(Mounts::default())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
@@ -43,7 +47,8 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             commands::library_add,
             commands::library_remove,
             commands::folder_stats,
-            commands::archive_create,
+            create::archive_create,
+            create::archive_create_cancel,
             check::archive_check,
             check::archive_check_cancel,
             repair::archive_repair,
