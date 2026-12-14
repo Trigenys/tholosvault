@@ -535,3 +535,207 @@ h2 {
 .toolbar .mono {
   margin-top: 0;
 }
+
+/* Écran 5 « Contrôler l'archive » (maquette : Verifier). */
+:root {
+  --reserve: #4c7bd9;
+  --panel-alt: #111a2c;
+  --line-mid: #24314a;
+}
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--line-mid);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.segmented label {
+  position: relative;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.segmented label:has(input:checked) {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.segmented label:has(input:disabled) {
+  cursor: default;
+}
+
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: -2px;
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+}
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.notice .grow {
+  flex: 1;
+}
+
+.notice.ok {
+  border-color: #1f4a38;
+  background: var(--ok-bg);
+}
+
+.notice.bad {
+  border-color: var(--bad-line);
+  background: var(--bad-banner);
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.dot.ok {
+  background: var(--ok);
+}
+
+.dot.bad {
+  background: var(--bad);
+}
+
+button.danger {
+  padding: 8px 14px;
+  background: var(--bad);
+  border-color: var(--bad);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.cards.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.card strong.bad {
+  color: var(--bad-text);
+}
+
+.split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.panel.wide {
+  flex: 999 1 420px;
+  min-width: 0;
+}
+
+.panel.side {
+  flex: 1 1 260px;
+  gap: 10px;
+  border-color: var(--line-mid);
+  background: var(--panel-alt);
+}
+
+.small {
+  font-size: 13px;
+}
+
+.chunk-map {
+  display: grid;
+  grid-template-columns: repeat(40, 1fr);
+  gap: 3px;
+}
+
+.cell {
+  display: inline-block;
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.cell.intact {
+  background: var(--ok);
+}
+
+.cell.damaged {
+  background: var(--bad);
+}
+
+.cell.reserve {
+  background: var(--reserve);
+}
+
+.cell.reserve-damaged {
+  background: var(--bad-banner);
+  border: 1px solid var(--bad);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--soft);
+}
+
+.legend > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend .cell {
+  width: 10px;
+  height: 10px;
+}
+
+.files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.files li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.bad-text {
+  color: var(--bad-text);
+}

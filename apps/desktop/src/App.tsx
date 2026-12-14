@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { appInfo, errorMessage, type AppInfo } from "./lib/api";
 import ArchiveDetail from "./screens/ArchiveDetail";
+import Check from "./screens/Check";
 import Library from "./screens/Library";
 import NewArchive from "./screens/NewArchive";
 import Upcoming from "./screens/Upcoming";
 
 // Navigation et écrans : docs/produit/maquette-desktop.md.
 type Section = "archives" | "create" | "settings" | "help";
-type View = { name: Section } | { name: "detail"; path: string };
+type View = { name: Section } | { name: "detail" | "check"; path: string };
 
 const NAV: { id: Section; label: string }[] = [
   { id: "archives", label: "Mes archives" },
@@ -38,7 +39,7 @@ export default function App() {
       .catch((e) => setError(errorMessage(e)));
   }, []);
 
-  const section: Section = view.name === "detail" ? "archives" : view.name;
+  const section: Section = view.name === "detail" || view.name === "check" ? "archives" : view.name;
   const toArchives = () => setView({ name: "archives" });
 
   return (
@@ -82,7 +83,16 @@ export default function App() {
             onCreate={() => setView({ name: "create" })}
           />
         )}
-        {view.name === "detail" && <ArchiveDetail path={view.path} onBack={toArchives} />}
+        {view.name === "detail" && (
+          <ArchiveDetail
+            path={view.path}
+            onBack={toArchives}
+            onCheck={(path) => setView({ name: "check", path })}
+          />
+        )}
+        {view.name === "check" && (
+          <Check path={view.path} onBack={() => setView({ name: "detail", path: view.path })} />
+        )}
         {view.name === "create" && <NewArchive onOpen={(path) => setView({ name: "detail", path })} />}
         {(view.name === "settings" || view.name === "help") && (
           <Upcoming {...UPCOMING[view.name]} />

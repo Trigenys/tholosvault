@@ -1,6 +1,6 @@
 // Appels typés vers les commandes Tauri (src-tauri/src/commands.rs).
 // Aucune logique de format ici : le cœur Rust répond, l'UI affiche.
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
 export interface AppInfo {
@@ -120,6 +120,49 @@ export async function pickArchive(): Promise<string | null> {
     ],
   });
   return typeof selected === "string" ? selected : null;
+}
+
+/** Mode de contrôle (`check::CheckMode`). */
+export type CheckMode = "quick" | "full";
+
+/** Bilan d'un contrôle (`check::CheckReport`). */
+export interface CheckReport {
+  mode: CheckMode;
+  escalated: boolean;
+  chunk_count: number;
+  chunks_checked: number;
+  damaged_chunks: number[];
+  affected_files: string[];
+  archive_root_ok: boolean;
+  healthy: boolean;
+  repairable: boolean;
+  has_parity: boolean;
+  damaged_parity_shards: number;
+  damaged_trailer_copies: number;
+  elapsed_ms: number;
+  message: string;
+}
+
+/** Événement de progression d'un contrôle (`check::CheckEvent`). */
+export type CheckEvent =
+  | { event: "started"; mode: CheckMode; chunk_count: number; planned: number }
+  | { event: "progress"; done: number; planned: number; checked: number[]; damaged: number[] }
+  | { event: "finished"; report: CheckReport }
+  | { event: "cancelled"; done: number };
+
+/** Contrôle une archive ; `null` si la personne a annulé. */
+export function archiveCheck(
+  path: string,
+  mode: CheckMode,
+  onEvent: (event: CheckEvent) => void,
+): Promise<CheckReport | null> {
+  const channel = new Channel<CheckEvent>(onEvent);
+  return invoke<CheckReport | null>("archive_check", { path, mode, onEvent: channel });
+}
+
+/** Demande l'arrêt du contrôle en cours ; faux si aucun ne tourne. */
+export function archiveCheckCancel(path: string): Promise<boolean> {
+  return invoke<boolean>("archive_check_cancel", { path });
 }
 
 /** Message lisible pour une erreur remontée par une commande. */
