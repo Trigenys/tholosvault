@@ -876,3 +876,46 @@
 - Prochain livrable conseillé : écrans 5 (Contrôler) et 6 (Réparer) selon la maquette, puis
   branchement de « Annuler » et de la progression sur l'écran 3 ; côté release, rien avant la fusion
   de la chaîne par le mainteneur.
+
+## 2026-12-14 14:18 — Routine quotidienne : desktop (écrans 5 Contrôler, 6 Réparer, 7 Ouvrir comme un lecteur)
+
+- Base : `main` a43dae1 (inchangé). PR ouvertes au départ : #119 à #135 (routines du 2026-12-10 au
+  2026-12-13), #36 (release 0.1.0), R&D (#83, #86, #89, #90, #103, #108, #118). Aucune n'a été touchée.
+  Aucune PR ouverte ne modifiait `apps/desktop/src/` ; la maquette est `Statut : validée` sur `main`
+  (2026-11-28) : gel de l'UI levé, écrans construits selon `docs/produit/maquette-desktop.md` et les
+  planches de la maquette interactive (Verifier, Reparer, Monter). Aucun fichier Rust modifié.
+- Chaîne de release complète (#32, #119, #124, #128) et commandes Rust du cadrage toutes livrées : la
+  routine a donc livré trois écrans, empilés sur #134 (ordre de fusion : #134 → #136 → #137 → #138) :
+  - #136 https://github.com/Trigenys/tholosvault/pull/136 — `feat/desktop-ecran-controler` : écran 5,
+    rapide / complet (complet lancé à l'arrivée), progression par `Channel`, « Annuler », bilan, carte
+    des parties (≤ 400 cases), fichiers touchés, accès à Réparer ; « Contrôler » du détail activé.
+  - #137 https://github.com/Trigenys/tholosvault/pull/137 — `feat/desktop-ecran-reparer` : écran 6,
+    réserve de secours (« autre copie » grisée, V1), « Réparer maintenant », copie de sécurité toujours
+    faite, bilan et tableau par fichier, « Contrôler à nouveau ».
+  - #138 https://github.com/Trigenys/tholosvault/pull/138 — `feat/desktop-ecran-lecteur` : écran 7,
+    lecture seule imposée, lettre sous Windows, lecteurs ouverts et « Fermer », aide « Impossible de
+    fermer ? », état du composant d'ouverture dans la barre latérale ; « Ouvrir » de Mes archives et
+    « Ouvrir comme lecteur » du détail activés.
+  - Écarts à la maquette justifiés dans chaque PR (légende « Manquant », démarrage automatique,
+    « Afficher dans l'Explorateur », « au démarrage », mémoire : aucune donnée ou commande côté cœur).
+- Preuves : sur #138 (pile complète) : 36 tests front verts (9 fichiers), build front OK ; fmt OK,
+  clippy `-D warnings` 0, 297 tests Rust verts, 6 ignorés (inchangé). App réelle sous Xvfb sur
+  archives réelles : contrôle (2 parties abîmées sur 117, comme `tholos verify`), réparation (copie
+  de sécurité créée, `tholos verify` OK ensuite), ouverture fuse3 (contenu identique en SHA-256,
+  écriture refusée), fermeture (aucun montage résiduel). Bench : non concerné, aucun seuil touché.
+- Quasi-incidents (à consigner dans `lessons-learned.md` quand #83 et #89 l'auront libéré) :
+  (1) identité git de l'environnement toujours « Claude » : commits faits avec l'identité neutre
+  `Routine tholosvault` ; (2) pied de page d'attribution réinjecté dans les corps de #136 à #139 même
+  après mise à jour (I-011) : à retirer à la main dans l'interface GitHub ; (3) `select` natif peint
+  en gris par WebKitGTK, vu seulement dans l'app réelle (pas dans jsdom) : corrigé dans #137 —
+  leçon : vérifier chaque écran dans l'app réelle avant la PR.
+- Release : étapes 1 à 4 livrées (#32, #119, #124, #128), non éprouvées. À faire par le mainteneur :
+  fusionner #119 → #124 → #128, **puis** relire et fusionner #36 (crée `v0.1.0`). Aucun tag créé.
+- Desktop : commandes Rust toutes faites ; écrans faits — 1 (Mes archives, sans état ni dernier
+  contrôle), 3, 4, 5, 6, 7. Restent : écran 1 (état « En bon état » / « À réparer », dernier contrôle,
+  Réparer et Fermer par ligne : données déjà renvoyées par `library_list`), écran 2 (premier
+  lancement), écran 8 (réglages, diagnostic, historique), progression et « Annuler » sur l'écran 3,
+  « Afficher dans l'Explorateur » (`tauri-plugin-opener`, PR dédiée), onglet « État de santé » du
+  détail ; tests montés et fuse3 dans le job CI desktop (quand `ci.yml` sera libéré).
+- Prochain livrable conseillé : écran 1 complet (état, dernier contrôle, actions par ligne), puis
+  progression et « Annuler » sur l'écran 3 ; ensuite écran 8.
