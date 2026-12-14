@@ -798,3 +798,101 @@ select:disabled {
   flex-wrap: wrap;
   gap: 12px;
 }
+
+/* Écran 7 « Ouvrir comme un lecteur » (maquette : Monter). */
+.panel.open-card {
+  flex: 1 1 360px;
+  gap: 16px;
+  padding: 20px;
+}
+
+.column {
+  flex: 1 1 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.column .panel.side {
+  flex: none;
+  padding: 20px;
+}
+
+.field-inline.spread label {
+  flex: 1 1 auto;
+}
+
+.check-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.check-line input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.check-line .hint {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mount-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.mount-name {
+  flex: 1 1 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mount-name .dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+}
+
+.mount-row button {
+  padding: 7px 12px;
+  border-radius: 6px;
+}
+
+.help-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: #1c1810;
+  border: 1px solid #4a3b12;
+  color: #d8cfb8;
+  line-height: 1.5;
+}
+
+.help-box strong {
+  color: var(--accent-hover);
+}
+
+.driver-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--soft);
+}
+
+.driver-line .dot {
+  width: 8px;
+  height: 8px;
+}

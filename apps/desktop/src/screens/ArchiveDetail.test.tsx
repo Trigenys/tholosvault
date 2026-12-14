@@ -13,14 +13,15 @@ describe("Contenu d'une archive", () => {
       throw new Error(`commande inattendue : ${cmd}`);
     });
     const onCheck = vi.fn();
-    render(<ArchiveDetail path="/archives/jeux.vault" onBack={() => {}} onCheck={onCheck} />);
+    const onMount = vi.fn();
+    render(<ArchiveDetail path="/archives/jeux.vault" onBack={() => {}} onCheck={onCheck} onMount={onMount} />);
 
     expect(screen.getByRole("heading", { name: "jeux.vault" })).toBeInTheDocument();
     expect(await screen.findByText("Peut se réparer seule")).toBeInTheDocument();
     expect(screen.getByText("77 %")).toBeInTheDocument();
-    for (const action of ["Extraire…", "Ouvrir comme lecteur"]) {
-      expect(screen.getByRole("button", { name: action })).toBeDisabled();
-    }
+    expect(screen.getByRole("button", { name: "Extraire…" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Ouvrir comme lecteur" }));
+    expect(onMount).toHaveBeenCalledWith("/archives/jeux.vault");
     fireEvent.click(screen.getByRole("button", { name: "Contrôler" }));
     expect(onCheck).toHaveBeenCalledWith("/archives/jeux.vault");
     expect(screen.getByRole("tab", { name: "Contenu" })).toHaveAttribute("aria-selected", "true");
@@ -47,8 +48,9 @@ describe("Contenu d'une archive", () => {
     mockIPC(() => {
       throw "impossible d'ouvrir « x.vault » : … lancez « tholos verify »";
     });
-    render(<ArchiveDetail path="x.vault" onBack={() => {}} onCheck={() => {}} />);
+    render(<ArchiveDetail path="x.vault" onBack={() => {}} onCheck={() => {}} onMount={() => {}} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("impossible d'ouvrir");
     expect(screen.getByRole("button", { name: "Contrôler" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ouvrir comme lecteur" })).toBeDisabled();
   });
 });

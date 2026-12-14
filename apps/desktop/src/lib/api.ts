@@ -193,6 +193,59 @@ export function archiveRepair(request: RepairRequest): Promise<RepairOutcome> {
   return invoke<RepairOutcome>("archive_repair", { request });
 }
 
+/** État du composant d'ouverture (`driver::DriverState`). */
+export type DriverState = "ready" | "missing" | "unsupported";
+
+/** Bilan de détection du composant d'ouverture (`driver::DriverStatus`). */
+export interface DriverStatus {
+  state: DriverState;
+  os: string;
+  driver: string | null;
+  message: string;
+  install_hint: string | null;
+  install_url: string | null;
+  detail: string | null;
+}
+
+/** Archive ouverte comme un lecteur (`mount::MountInfo`). */
+export interface MountInfo {
+  path: string;
+  mountpoint: string;
+  read_only: boolean;
+  backend: string;
+  files: number;
+  bytes: number;
+  mounted_at: number;
+}
+
+/** Bilan d'une fermeture (`mount::UnmountOutcome`). */
+export interface UnmountOutcome {
+  path: string;
+  mountpoint: string;
+  removed_mountpoint: boolean;
+  message: string;
+}
+
+/** Détecte le composant d'ouverture, sans rien ouvrir. */
+export function mountDriverStatus(): Promise<DriverStatus> {
+  return invoke<DriverStatus>("mount_driver_status");
+}
+
+/** Ouvre une archive comme un lecteur, en lecture seule ; `mountpoint` nul : choisi par l'app. */
+export function archiveMount(path: string, mountpoint: string | null): Promise<MountInfo> {
+  return invoke<MountInfo>("archive_mount", { request: { path, mountpoint } });
+}
+
+/** Ferme le lecteur d'une archive. */
+export function archiveUnmount(path: string): Promise<UnmountOutcome> {
+  return invoke<UnmountOutcome>("archive_unmount", { path });
+}
+
+/** Archives ouvertes comme lecteurs. */
+export function mountsList(): Promise<MountInfo[]> {
+  return invoke<MountInfo[]>("mounts_list");
+}
+
 /** Message lisible pour une erreur remontée par une commande. */
 export function errorMessage(err: unknown): string {
   if (typeof err === "string") return err;

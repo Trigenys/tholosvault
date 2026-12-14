@@ -14,12 +14,14 @@ interface Props {
   onBack: () => void;
   /** Ouvre l'écran « Contrôler l'archive ». */
   onCheck: (path: string) => void;
+  /** Ouvre l'écran « Ouvrir comme un lecteur ». */
+  onMount: (path: string) => void;
 }
 
 const SOON = "Arrive dans une prochaine version de l'application.";
 
 /** Écran « Contenu d'une archive » (maquette, écran 4). */
-export default function ArchiveDetail({ path, onBack, onCheck }: Props) {
+export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props) {
   const [overview, setOverview] = useState<ArchiveOverview | null>(null);
   const [entries, setEntries] = useState<EntryRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +74,7 @@ export default function ArchiveDetail({ path, onBack, onCheck }: Props) {
         <button type="button" disabled title={SOON}>
           Extraire…
         </button>
-        <button type="button" className="primary" disabled title={SOON}>
+        <button type="button" className="primary" onClick={() => onMount(path)} disabled={error !== null}>
           Ouvrir comme lecteur
         </button>
       </header>

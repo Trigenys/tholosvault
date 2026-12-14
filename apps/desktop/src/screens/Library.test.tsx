@@ -14,7 +14,7 @@ describe("Mes archives", () => {
       throw new Error(`commande inattendue : ${cmd}`);
     });
     const onCreate = vi.fn();
-    render(<Library onOpen={() => {}} onCreate={onCreate} />);
+    render(<Library onOpen={() => {}} onCreate={onCreate} onMount={() => {}} />);
     expect(screen.getByRole("heading", { name: "Mes archives" })).toBeInTheDocument();
     expect(await screen.findByText("Vous n'avez encore aucune archive.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ajouter une archive existante" })).toBeEnabled();
@@ -36,7 +36,8 @@ describe("Mes archives", () => {
       throw new Error(`commande inattendue : ${cmd}`);
     });
     const onOpen = vi.fn();
-    render(<Library onOpen={onOpen} onCreate={() => {}} />);
+    const onMount = vi.fn();
+    render(<Library onOpen={onOpen} onCreate={() => {}} onMount={onMount} />);
 
     const table = await screen.findByRole("table");
     const headers = within(table).getAllByRole("columnheader").map((h) => h.textContent);
@@ -53,6 +54,8 @@ describe("Mes archives", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "jeux.vault" }));
     expect(onOpen).toHaveBeenCalledWith(readable.path);
+    fireEvent.click(within(row).getByRole("button", { name: "Ouvrir" }));
+    expect(onMount).toHaveBeenCalledWith(readable.path);
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Rechercher une archive" }), {
       target: { value: "photo" },
@@ -75,7 +78,7 @@ describe("Mes archives", () => {
       throw new Error(`commande inattendue : ${cmd}`);
     });
     const onOpen = vi.fn();
-    render(<Library onOpen={onOpen} onCreate={() => {}} />);
+    render(<Library onOpen={onOpen} onCreate={() => {}} onMount={() => {}} />);
     await screen.findByText("Vous n'avez encore aucune archive.");
     fireEvent.click(screen.getByRole("button", { name: "Ajouter une archive existante" }));
     const field = await screen.findByRole("textbox", { name: "Chemin d'une archive" });
@@ -88,7 +91,7 @@ describe("Mes archives", () => {
     mockIPC(() => {
       throw "bibliothèque illisible : renommez ce fichier";
     });
-    render(<Library onOpen={() => {}} onCreate={() => {}} />);
+    render(<Library onOpen={() => {}} onCreate={() => {}} onMount={() => {}} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("bibliothèque illisible");
   });
 });

@@ -1,15 +1,19 @@
 import { useEffect, useState } from "react";
-import { appInfo, errorMessage, type AppInfo } from "./lib/api";
+import { appInfo, errorMessage, mountDriverStatus, type AppInfo, type DriverStatus } from "./lib/api";
 import ArchiveDetail from "./screens/ArchiveDetail";
 import Check from "./screens/Check";
 import Library from "./screens/Library";
+import Mount from "./screens/Mount";
 import NewArchive from "./screens/NewArchive";
 import Repair from "./screens/Repair";
 import Upcoming from "./screens/Upcoming";
 
 // Navigation et écrans : docs/produit/maquette-desktop.md.
 type Section = "archives" | "create" | "settings" | "help";
-type View = { name: Section } | { name: "detail" | "check" | "repair"; path: string };
+type View =
+  | { name: Section }
+  | { name: "detail" | "check" | "repair"; path: string }
+  | { name: "mount"; path: string | null; from: "detail" | "archives" };
 
 const NAV: { id: Section; label: string }[] = [
   { id: "archives", label: "Mes archives" },
@@ -40,7 +44,25 @@ export default function App() {
       .catch((e) => setError(errorMessage(e)));
   }, []);
 
-  const section: Section = view.name === "detail" || view.name === "check" || view.name === "repair" ? "archives" : view.name;
+  const [driver, setDriver] = useState<DriverStatus | null>(null);
+  const [driverError, setDriverError] = useState<string | null>(null);
+
+  const detectDriver = () => {
+    setDriverError(null);
+    mountDriverStatus()
+      .then(setDriver)
+      .catch((e) => setDriverError(errorMessage(e)));
+  };
+
+  // Détection du composant d'ouverture à l'arrivée sur l'écran 7 (sans effet de bord).
+  useEffect(() => {
+    if (view.name === "mount") detectDriver();
+  }, [view.name]);
+
+  const section: Section =
+    view.name === "detail" || view.name === "check" || view.name === "repair" || view.name === "mount"
+      ? "archives"
+      : view.name;
   const toArchives = () => setView({ name: "archives" });
 
   return (
@@ -67,6 +89,16 @@ export default function App() {
           </a>
         ))}
         <div className="grow" />
+        {view.name === "mount" && (driver || driverError) && (
+          <div className="driver-line" role="status" aria-label="Composant d'ouverture">
+            <span className={`dot ${driver?.state === "ready" ? "ok" : "bad"}`} aria-hidden="true" />
+            {driver?.state === "ready"
+              ? "Ouverture comme lecteur : prête"
+              : driver?.state === "missing"
+                ? "Ouverture comme lecteur : composant à installer"
+                : "Ouverture comme lecteur : indisponible"}
+          </div>
+        )}
         <p className="version">
           {error ? (
             <span className="error">L'application n'arrive pas à lire les archives : {error}</span>
@@ -81,6 +113,7 @@ export default function App() {
         {view.name === "archives" && (
           <Library
             onOpen={(path) => setView({ name: "detail", path })}
+            onMount={(path) => setView({ name: "mount", path, from: "archives" })}
             onCreate={() => setView({ name: "create" })}
           />
         )}
@@ -89,6 +122,7 @@ export default function App() {
             path={view.path}
             onBack={toArchives}
             onCheck={(path) => setView({ name: "check", path })}
+            onMount={(path) => setView({ name: "mount", path, from: "detail" })}
           />
         )}
         {view.name === "check" && (
@@ -107,6 +141,16 @@ export default function App() {
           />
         )}
         {view.name === "create" && <NewArchive onOpen={(path) => setView({ name: "detail", path })} />}
+        {view.name === "mount" && (
+          <Mount
+            path={view.path}
+            driver={driver}
+            onRetryDriver={detectDriver}
+            onBack={() =>
+              view.from === "detail" && view.path ? setView({ name: "detail", path: view.path }) : toArchives()
+            }
+          />
+        )}
         {(view.name === "settings" || view.name === "help") && (
           <Upcoming {...UPCOMING[view.name]} />
         )}

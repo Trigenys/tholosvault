@@ -12,12 +12,13 @@ import { formatBytes, formatSaved } from "../lib/format";
 interface Props {
   onOpen: (path: string) => void;
   onCreate: () => void;
+  /** « Ouvrir » : écran « Ouvrir comme un lecteur » pour cette archive. */
+  onMount: (path: string) => void;
 }
 
-const SOON = "Arrive dans une prochaine version de l'application.";
 
 /** Écran « Mes archives » (maquette, écran 1). */
-export default function Library({ onOpen, onCreate }: Props) {
+export default function Library({ onOpen, onCreate, onMount }: Props) {
   const [items, setItems] = useState<LibraryItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -194,7 +195,7 @@ export default function Library({ onOpen, onCreate }: Props) {
                     <td className="muted">{item.overview ? "pas encore contrôlée" : "—"}</td>
                     <td className="actions">
                       {item.overview ? (
-                        <button type="button" disabled title={SOON}>
+                        <button type="button" onClick={() => onMount(item.path)}>
                           Ouvrir
                         </button>
                       ) : (
