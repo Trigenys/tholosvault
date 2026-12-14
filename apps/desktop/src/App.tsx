@@ -4,11 +4,12 @@ import ArchiveDetail from "./screens/ArchiveDetail";
 import Check from "./screens/Check";
 import Library from "./screens/Library";
 import NewArchive from "./screens/NewArchive";
+import Repair from "./screens/Repair";
 import Upcoming from "./screens/Upcoming";
 
 // Navigation et écrans : docs/produit/maquette-desktop.md.
 type Section = "archives" | "create" | "settings" | "help";
-type View = { name: Section } | { name: "detail" | "check"; path: string };
+type View = { name: Section } | { name: "detail" | "check" | "repair"; path: string };
 
 const NAV: { id: Section; label: string }[] = [
   { id: "archives", label: "Mes archives" },
@@ -39,7 +40,7 @@ export default function App() {
       .catch((e) => setError(errorMessage(e)));
   }, []);
 
-  const section: Section = view.name === "detail" || view.name === "check" ? "archives" : view.name;
+  const section: Section = view.name === "detail" || view.name === "check" || view.name === "repair" ? "archives" : view.name;
   const toArchives = () => setView({ name: "archives" });
 
   return (
@@ -91,7 +92,19 @@ export default function App() {
           />
         )}
         {view.name === "check" && (
-          <Check path={view.path} onBack={() => setView({ name: "detail", path: view.path })} />
+          <Check
+            path={view.path}
+            onBack={() => setView({ name: "detail", path: view.path })}
+            onRepair={() => setView({ name: "repair", path: view.path })}
+          />
+        )}
+        {view.name === "repair" && (
+          <Repair
+            path={view.path}
+            onBack={() => setView({ name: "check", path: view.path })}
+            onCheckAgain={() => setView({ name: "check", path: view.path })}
+            onLibrary={toArchives}
+          />
         )}
         {view.name === "create" && <NewArchive onOpen={(path) => setView({ name: "detail", path })} />}
         {(view.name === "settings" || view.name === "help") && (

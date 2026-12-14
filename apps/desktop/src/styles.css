@@ -739,3 +739,52 @@ button.danger {
 .bad-text {
   color: var(--bad-text);
 }
+
+/* Écran 6 « Réparer » (maquette : Reparer). */
+.field-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.field-inline label {
+  color: var(--muted);
+}
+
+select {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+
+.cards.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.notice.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.soft {
+  color: var(--soft);
+}
+
+.soft-bad {
+  color: #d8cfb8;
+  line-height: 1.5;
+}
+
+.good-text {
+  color: var(--ok-text);
+}
+
+.actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}

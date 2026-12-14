@@ -29,7 +29,7 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | Détail · en-tête (fichiers, tailles, ratio, parité, racine) et onglet Contenu (arborescence) | fait |
 | Nouvelle archive (assistant 4 étapes : dossier, type de contenu, réserve de secours 3 / 5 / 10 %, récapitulatif ; création hors du fil de l'UI, ajout à la bibliothèque) | fait |
 | Contrôler l'archive (écran 5) : rapide / complet (complet par défaut, lancé à l'arrivée), progression, « Annuler », bilan (parties intactes / endommagées, durée), carte des parties (≤ 400 cases, chacune regroupant une plage de morceaux ; réserve de secours en bleu), fichiers touchés, accès à Réparer ; accès depuis « Contrôler » du détail | fait (`src/screens/Check.tsx`) |
-| Réparer (écran 6, réserve de secours locale) | commande Rust faite (`archive_repair`) ; écran à faire |
+| Réparer (écran 6) : source « la réserve de secours » (« une autre copie » désactivée, V1), confirmation « Réparer maintenant », copie de sécurité préalable toujours faite, bilan réparés / non récupérables, tableau Fichier · Problème · Résultat, « Contrôler à nouveau » ; accès depuis « Réparer » de l'écran 5 | fait (`src/screens/Repair.tsx`) |
 | Ouvrir comme un lecteur / Fermer (écran 7, lecture seule) | commandes Rust faites (`archive_mount`, `archive_unmount`, `mounts_list`) ; écran à faire |
 | Détection du composant d'ouverture (écrans 2 et 8 : pilote de montage) | commande Rust faite (`mount_driver_status`) ; écran à faire |
 | Nouvelle archive : progression par étape et « Annuler » (écran 3) | commandes Rust faites (`archive_create` avec `onEvent`, `archive_create_cancel`) ; branchement de l'écran à faire |
