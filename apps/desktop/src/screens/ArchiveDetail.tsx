@@ -12,12 +12,14 @@ import { buildTree, type TreeNode } from "../lib/tree";
 interface Props {
   path: string;
   onBack: () => void;
+  /** Ouvre l'écran « Contrôler l'archive ». */
+  onCheck: (path: string) => void;
 }
 
 const SOON = "Arrive dans une prochaine version de l'application.";
 
 /** Écran « Contenu d'une archive » (maquette, écran 4). */
-export default function ArchiveDetail({ path, onBack }: Props) {
+export default function ArchiveDetail({ path, onBack, onCheck }: Props) {
   const [overview, setOverview] = useState<ArchiveOverview | null>(null);
   const [entries, setEntries] = useState<EntryRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +66,7 @@ export default function ArchiveDetail({ path, onBack }: Props) {
             Ce que contient l'archive. Vous pouvez parcourir les dossiers sans rien extraire.
           </span>
         </div>
-        <button type="button" disabled title={SOON}>
+        <button type="button" onClick={() => onCheck(path)} disabled={error !== null}>
           Contrôler
         </button>
         <button type="button" disabled title={SOON}>

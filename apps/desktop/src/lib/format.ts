@@ -34,3 +34,20 @@ export function formatReserve(o: Pick<ArchiveOverview, "parity_bytes" | "parity_
   if (o.parity_bytes === 0) return "aucune";
   return `${o.parity_percent.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
 }
+
+/** Durée lisible : « moins d'une seconde », « 48 s », « 3 min 12 s », « 1 h 05 min ». */
+export function formatDuration(ms: number): string {
+  if (ms < 1000) return "moins d'une seconde";
+  const total = Math.round(ms / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h} h ${String(m).padStart(2, "0")} min`;
+  if (m > 0) return s > 0 ? `${m} min ${s} s` : `${m} min`;
+  return `${s} s`;
+}
+
+/** Nombre à la française (`28 416`). */
+export function formatCount(n: number): string {
+  return n.toLocaleString("fr-FR");
+}

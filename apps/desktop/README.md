@@ -28,7 +28,7 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | Ouvrir une archive (sélecteur système, `.vault` / `.tholos`, ou chemin saisi) | fait |
 | Détail · en-tête (fichiers, tailles, ratio, parité, racine) et onglet Contenu (arborescence) | fait |
 | Nouvelle archive (assistant 4 étapes : dossier, type de contenu, réserve de secours 3 / 5 / 10 %, récapitulatif ; création hors du fil de l'UI, ajout à la bibliothèque) | fait |
-| Contrôler l'archive (écran 5) | commande Rust faite (`archive_check`) ; écran à faire |
+| Contrôler l'archive (écran 5) : rapide / complet (complet par défaut, lancé à l'arrivée), progression, « Annuler », bilan (parties intactes / endommagées, durée), carte des parties (≤ 400 cases, chacune regroupant une plage de morceaux ; réserve de secours en bleu), fichiers touchés, accès à Réparer ; accès depuis « Contrôler » du détail | fait (`src/screens/Check.tsx`) |
 | Réparer (écran 6, réserve de secours locale) | commande Rust faite (`archive_repair`) ; écran à faire |
 | Ouvrir comme un lecteur / Fermer (écran 7, lecture seule) | commandes Rust faites (`archive_mount`, `archive_unmount`, `mounts_list`) ; écran à faire |
 | Détection du composant d'ouverture (écrans 2 et 8 : pilote de montage) | commande Rust faite (`mount_driver_status`) ; écran à faire |

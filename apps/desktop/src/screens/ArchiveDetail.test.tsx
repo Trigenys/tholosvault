@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { entries, overview } from "../test/fixtures";
 import ArchiveDetail from "./ArchiveDetail";
 
@@ -12,14 +12,17 @@ describe("Contenu d'une archive", () => {
       if (cmd === "list_entries") return entries;
       throw new Error(`commande inattendue : ${cmd}`);
     });
-    render(<ArchiveDetail path="/archives/jeux.vault" onBack={() => {}} />);
+    const onCheck = vi.fn();
+    render(<ArchiveDetail path="/archives/jeux.vault" onBack={() => {}} onCheck={onCheck} />);
 
     expect(screen.getByRole("heading", { name: "jeux.vault" })).toBeInTheDocument();
     expect(await screen.findByText("Peut se réparer seule")).toBeInTheDocument();
     expect(screen.getByText("77 %")).toBeInTheDocument();
-    for (const action of ["Contrôler", "Extraire…", "Ouvrir comme lecteur"]) {
+    for (const action of ["Extraire…", "Ouvrir comme lecteur"]) {
       expect(screen.getByRole("button", { name: action })).toBeDisabled();
     }
+    fireEvent.click(screen.getByRole("button", { name: "Contrôler" }));
+    expect(onCheck).toHaveBeenCalledWith("/archives/jeux.vault");
     expect(screen.getByRole("tab", { name: "Contenu" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tab", { name: "État de santé" })).toBeDisabled();
 
@@ -44,7 +47,8 @@ describe("Contenu d'une archive", () => {
     mockIPC(() => {
       throw "impossible d'ouvrir « x.vault » : … lancez « tholos verify »";
     });
-    render(<ArchiveDetail path="x.vault" onBack={() => {}} />);
+    render(<ArchiveDetail path="x.vault" onBack={() => {}} onCheck={() => {}} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("impossible d'ouvrir");
+    expect(screen.getByRole("button", { name: "Contrôler" })).toBeDisabled();
   });
 });
