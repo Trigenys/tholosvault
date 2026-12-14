@@ -165,6 +165,34 @@ export function archiveCheckCancel(path: string): Promise<boolean> {
   return invoke<boolean>("archive_check_cancel", { path });
 }
 
+/** Demande de réparation (`repair::RepairRequest`). */
+export interface RepairRequest {
+  path: string;
+  /** Copier l'archive à côté avant toute écriture. */
+  backup: boolean;
+}
+
+/** Issue d'une réparation (`repair::RepairStatus`). */
+export type RepairStatus = "nothing_to_do" | "repaired" | "unrepairable";
+
+/** Bilan de l'écran « Réparer » (`repair::RepairOutcome`). */
+export interface RepairOutcome {
+  status: RepairStatus;
+  damaged_chunks: number[];
+  repaired_files: string[];
+  unrecoverable_files: string[];
+  patched_shards: number;
+  trailer_copies_restored: number;
+  healthy_after: boolean;
+  backup_path: string | null;
+  message: string;
+}
+
+/** Répare par la réserve de secours locale (non annulable). */
+export function archiveRepair(request: RepairRequest): Promise<RepairOutcome> {
+  return invoke<RepairOutcome>("archive_repair", { request });
+}
+
 /** Message lisible pour une erreur remontée par une commande. */
 export function errorMessage(err: unknown): string {
   if (typeof err === "string") return err;
