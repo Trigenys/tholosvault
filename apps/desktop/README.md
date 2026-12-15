@@ -24,14 +24,14 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | Écran (§4.1) | État |
 |---|---|
 | Coquille (navigation, versions du cœur en pied de page) | fait |
-| Bibliothèque (recherche, tri, statut lisible / illisible, retrait) | fait |
+| Mes archives (écran 1) : recherche, tri, état « En bon état » / « À réparer » / « À contrôler » / « Ouverte sur … » / « Ne s'ouvre plus », dernier contrôle en phrase simple (« il y a 2 h · tout va bien »), action par ligne Ouvrir / Fermer / Réparer / Retirer de la liste, bandeau pour une archive à réparer, état du composant d'ouverture dans la barre latérale | fait (`src/screens/Library.tsx`) |
 | Ouvrir une archive (sélecteur système, `.vault` / `.tholos`, ou chemin saisi) | fait |
 | Détail · en-tête (fichiers, tailles, ratio, parité, racine) et onglet Contenu (arborescence) | fait |
 | Nouvelle archive (assistant 4 étapes : dossier, type de contenu, réserve de secours 3 / 5 / 10 %, récapitulatif ; création hors du fil de l'UI, ajout à la bibliothèque) | fait |
 | Contrôler l'archive (écran 5) : rapide / complet (complet par défaut, lancé à l'arrivée), progression, « Annuler », bilan (parties intactes / endommagées, durée), carte des parties (≤ 400 cases, chacune regroupant une plage de morceaux ; réserve de secours en bleu), fichiers touchés, accès à Réparer ; accès depuis « Contrôler » du détail | fait (`src/screens/Check.tsx`) |
 | Réparer (écran 6) : source « la réserve de secours » (« une autre copie » désactivée, V1), confirmation « Réparer maintenant », copie de sécurité préalable toujours faite, bilan réparés / non récupérables, tableau Fichier · Problème · Résultat, « Contrôler à nouveau » ; accès depuis « Réparer » de l'écran 5 | fait (`src/screens/Repair.tsx`) |
 | Ouvrir comme un lecteur / Fermer (écran 7) : lecture seule imposée, lettre du lecteur sous Windows (« Automatique » ou E: à Z:), lecteurs ouverts avec « Fermer », aide « Impossible de fermer ? », état du composant d'ouverture dans la barre latérale (absent : marche à suivre et « Relancer la détection ») ; accès par « Ouvrir » de Mes archives et « Ouvrir comme lecteur » du détail | fait (`src/screens/Mount.tsx`) |
-| Détection du composant d'ouverture (écrans 2 et 8 : pilote de montage) | commande Rust faite (`mount_driver_status`) ; affichée sur l'écran 7 ; écrans 2 et 8 à faire |
+| Détection du composant d'ouverture (écrans 2 et 8 : pilote de montage) | commande Rust faite (`mount_driver_status`) ; affichée sur les écrans 1 et 7 ; écrans 2 et 8 à faire |
 | Nouvelle archive : progression par étape et « Annuler » (écran 3) | commandes Rust faites (`archive_create` avec `onEvent`, `archive_create_cancel`) ; branchement de l'écran à faire |
 | Réglages et aide (écran 8) : réglages, fichier de diagnostic, historique en phrases simples | commandes Rust faites (`settings_*`, `diagnostics_*`, `history_list`, `history_clear`) ; écran à faire |
 
