@@ -112,8 +112,39 @@ export function folderStats(path: string): Promise<FolderStats> {
   return invoke<FolderStats>("folder_stats", { path });
 }
 
-export function archiveCreate(request: CreateRequest): Promise<CreatedArchive> {
-  return invoke<CreatedArchive>("archive_create", { request });
+/** Étape de la création (`create::CreateStep`). */
+export type CreateStep = "reading" | "tables" | "reserve" | "finishing";
+
+/** Bilan de construction (`create::CreateSummary`). */
+export interface CreateSummary {
+  files: number;
+  input_bytes: number;
+  archive_bytes: number;
+  parity_bytes: number;
+  elapsed_ms: number;
+}
+
+/** Événement de progression d'une création (`create::CreateEvent`). */
+export type CreateEvent =
+  | { event: "started"; files: number; bytes: number; steps: CreateStep[] }
+  | { event: "progress"; files_done: number; files: number; bytes_done: number; bytes: number }
+  | { event: "step"; step: CreateStep }
+  | { event: "finished"; summary: CreateSummary }
+  | { event: "cancelled"; bytes_done: number };
+
+/** Crée une archive ; `null` si la personne a arrêté la création. */
+export function archiveCreate(
+  request: CreateRequest,
+  onEvent?: (event: CreateEvent) => void,
+): Promise<CreatedArchive | null> {
+  if (!onEvent) return invoke<CreatedArchive | null>("archive_create", { request });
+  const channel = new Channel<CreateEvent>(onEvent);
+  return invoke<CreatedArchive | null>("archive_create", { request, onEvent: channel });
+}
+
+/** Demande l'arrêt de la création vers `dest` ; faux si aucune ne tourne. */
+export function archiveCreateCancel(dest: string): Promise<boolean> {
+  return invoke<boolean>("archive_create_cancel", { dest });
 }
 
 /** Sélecteur de dossier système ; `null` si la personne annule. */
