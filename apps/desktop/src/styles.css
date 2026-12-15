@@ -896,3 +896,22 @@ select:disabled {
   width: 8px;
   height: 8px;
 }
+
+/* Écran 1 « Mes archives » : pastilles « Ouverte sur » et « À contrôler » (maquette : Main). */
+.pill.info {
+  background: #14223f;
+  color: #8fb0f0;
+}
+
+.pill.info::before {
+  background: #4c7bd9;
+}
+
+.pill.neutral {
+  background: var(--nav-active);
+  color: var(--soft);
+}
+
+.pill.neutral::before {
+  background: var(--muted);
+}

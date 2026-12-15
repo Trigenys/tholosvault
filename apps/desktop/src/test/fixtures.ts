@@ -24,6 +24,9 @@ export const readable: LibraryItem = {
   name: "jeux.vault",
   overview,
   error: null,
+  last_check: null,
+  stale: false,
+  status: "unchecked",
 };
 
 export const missing: LibraryItem = {
@@ -31,4 +34,7 @@ export const missing: LibraryItem = {
   name: "photos.vault",
   overview: null,
   error: "impossible d'ouvrir « /archives/photos.vault » : E/S",
+  last_check: null,
+  stale: false,
+  status: "unreadable",
 };

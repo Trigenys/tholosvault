@@ -12,7 +12,8 @@ import Upcoming from "./screens/Upcoming";
 type Section = "archives" | "create" | "settings" | "help";
 type View =
   | { name: Section }
-  | { name: "detail" | "check" | "repair"; path: string }
+  | { name: "detail" | "check"; path: string }
+  | { name: "repair"; path: string; from: "check" | "archives" }
   | { name: "mount"; path: string | null; from: "detail" | "archives" };
 
 const NAV: { id: Section; label: string }[] = [
@@ -54,10 +55,11 @@ export default function App() {
       .catch((e) => setDriverError(errorMessage(e)));
   };
 
-  // Détection du composant d'ouverture à l'arrivée sur l'écran 7 (sans effet de bord).
+  // Détection du composant d'ouverture à l'arrivée sur les écrans 1 et 7 (sans effet de bord).
+  const showDriver = view.name === "mount" || view.name === "archives";
   useEffect(() => {
-    if (view.name === "mount") detectDriver();
-  }, [view.name]);
+    if (showDriver) detectDriver();
+  }, [showDriver]);
 
   const section: Section =
     view.name === "detail" || view.name === "check" || view.name === "repair" || view.name === "mount"
@@ -89,7 +91,7 @@ export default function App() {
           </a>
         ))}
         <div className="grow" />
-        {view.name === "mount" && (driver || driverError) && (
+        {showDriver && (driver || driverError) && (
           <div className="driver-line" role="status" aria-label="Composant d'ouverture">
             <span className={`dot ${driver?.state === "ready" ? "ok" : "bad"}`} aria-hidden="true" />
             {driver?.state === "ready"
@@ -115,6 +117,7 @@ export default function App() {
             onOpen={(path) => setView({ name: "detail", path })}
             onMount={(path) => setView({ name: "mount", path, from: "archives" })}
             onCreate={() => setView({ name: "create" })}
+            onRepair={(path) => setView({ name: "repair", path, from: "archives" })}
           />
         )}
         {view.name === "detail" && (
@@ -129,13 +132,14 @@ export default function App() {
           <Check
             path={view.path}
             onBack={() => setView({ name: "detail", path: view.path })}
-            onRepair={() => setView({ name: "repair", path: view.path })}
+            onRepair={() => setView({ name: "repair", path: view.path, from: "check" })}
           />
         )}
         {view.name === "repair" && (
           <Repair
             path={view.path}
-            onBack={() => setView({ name: "check", path: view.path })}
+            onBack={() => (view.from === "archives" ? toArchives() : setView({ name: "check", path: view.path }))}
+            backLabel={view.from === "archives" ? "Mes archives" : undefined}
             onCheckAgain={() => setView({ name: "check", path: view.path })}
             onLibrary={toArchives}
           />

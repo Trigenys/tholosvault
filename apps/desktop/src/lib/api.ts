@@ -29,11 +29,35 @@ export interface EntryRow {
   root: string;
 }
 
+/** Opération qui a produit le dernier contrôle (`library::CheckSource`). */
+export type CheckSource = "quick_check" | "full_check" | "repair";
+
+/** Dernier contrôle rangé dans la bibliothèque (`library::LastCheck`). */
+export interface LastCheck {
+  /** Fin du contrôle, en secondes depuis l'époque Unix. */
+  at: number;
+  source: CheckSource;
+  healthy: boolean;
+  repairable: boolean;
+  damaged_chunks: number;
+  affected_files: number;
+  file_len: number;
+  file_modified_ms: number;
+}
+
+/** État affiché dans « Mes archives » (`library::ArchiveStatus`). */
+export type ArchiveStatus = "healthy" | "needs_repair" | "unchecked" | "unreadable";
+
 export interface LibraryItem {
   path: string;
   name: string;
   overview: ArchiveOverview | null;
   error: string | null;
+  /** Dernier contrôle ou dernière réparation connus. */
+  last_check: LastCheck | null;
+  /** Vrai si le fichier a changé depuis `last_check`. */
+  stale: boolean;
+  status: ArchiveStatus;
 }
 
 export function appInfo(): Promise<AppInfo> {
