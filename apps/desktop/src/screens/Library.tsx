@@ -39,7 +39,17 @@ function lastCheckText(item: LibraryItem): string {
 
 /** Pastille « État » : ouverte comme lecteur d'abord, sinon l'état rangé par le cœur. */
 function StatusPill({ item, mount }: { item: LibraryItem; mount: MountInfo | undefined }) {
-  if (mount) return <span className="pill info">Ouverte sur {mount.mountpoint}</span>;
+  if (mount) {
+    // Lettre de lecteur (Windows) affichée telle quelle ; un dossier (Linux, macOS) en infobulle.
+    const letter = /^[A-Za-z]:\\?$/.test(mount.mountpoint);
+    return letter ? (
+      <span className="pill info">Ouverte sur {mount.mountpoint.replace(/\\$/, "")}</span>
+    ) : (
+      <span className="pill info" title={mount.mountpoint}>
+        Ouverte comme lecteur
+      </span>
+    );
+  }
   switch (item.status) {
     case "healthy":
       return <span className="pill ok">En bon état</span>;
@@ -253,18 +263,18 @@ export default function Library({ onOpen, onCreate, onMount, onRepair }: Props) 
                       <td>
                         <StatusPill item={item} mount={mount} />
                       </td>
-                      <td>
+                      <td className="wrap">
                         {item.overview ? (
                           <>
                             {formatBytes(item.overview.archive_bytes)}{" "}
-                            <span className="muted">au lieu de {formatBytes(item.overview.logical_bytes)}</span>
+                            <span className="muted nobreak">au lieu de {formatBytes(item.overview.logical_bytes)}</span>
                           </>
                         ) : (
                           "—"
                         )}
                       </td>
                       <td>{item.overview ? formatSaved(item.overview) : "—"}</td>
-                      <td className={item.status === "needs_repair" ? "bad-text" : "soft"}>
+                      <td className={`wrap ${item.status === "needs_repair" ? "bad-text" : "soft"}`}>
                         {item.overview ? lastCheckText(item) : "—"}
                       </td>
                       <td className="actions">

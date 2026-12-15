@@ -211,4 +211,18 @@ describe("Mes archives", () => {
     const row = screen.getByRole("button", { name: "jeux.vault" }).closest("tr")!;
     expect(row).toHaveTextContent("à l'instant · 1 partie abîmée");
   });
+
+  it("sous Linux et macOS, montre « Ouverte comme lecteur » et le dossier en infobulle", async () => {
+    mockIPC((cmd) => {
+      if (cmd === "library_list") return [{ ...readable, status: "healthy" }];
+      if (cmd === "mounts_list") {
+        return [
+          { path: readable.path, mountpoint: "/home/ana/lecteurs/jeux", read_only: true, backend: "fuse3", files: 3, bytes: 1, mounted_at: 0 },
+        ];
+      }
+      throw new Error(`commande inattendue : ${cmd}`);
+    });
+    render(<Library onOpen={() => {}} onCreate={() => {}} onMount={() => {}} onRepair={() => {}} />);
+    expect(await screen.findByText("Ouverte comme lecteur")).toHaveAttribute("title", "/home/ana/lecteurs/jeux");
+  });
 });
