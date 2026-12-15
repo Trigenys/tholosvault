@@ -4,8 +4,10 @@ import { formatDuration } from "../lib/format";
 
 interface Props {
   path: string;
-  /** Retour à l'écran « Contrôler l'archive ». */
+  /** Retour à l'écran d'origine (« Contrôler l'archive » par défaut). */
   onBack: () => void;
+  /** Libellé du retour ; par défaut « Contrôle de <archive> ». */
+  backLabel?: string;
   /** « Contrôler à nouveau » : nouveau contrôle de l'archive. */
   onCheckAgain: () => void;
   /** « Retour à mes archives ». */
@@ -19,7 +21,7 @@ const OTHER_COPY_SOON = "Réparer avec une autre copie arrive dans une prochaine
 const fileName = (f: string) => f.split("/").pop() ?? f;
 
 /** Écran « Réparer » (maquette, écran 6) : réserve de secours locale, copie de sécurité préalable. */
-export default function Repair({ path, onBack, onCheckAgain, onLibrary }: Props) {
+export default function Repair({ path, onBack, backLabel, onCheckAgain, onLibrary }: Props) {
   const name = path.split(/[\\/]/).pop() ?? path;
   const [phase, setPhase] = useState<Phase>("ready");
   const [outcome, setOutcome] = useState<RepairOutcome | null>(null);
@@ -61,7 +63,7 @@ export default function Repair({ path, onBack, onCheckAgain, onLibrary }: Props)
   return (
     <section className="screen">
       <button type="button" className="back" onClick={onBack}>
-        ← Contrôle de {name}
+        ← {backLabel ?? `Contrôle de ${name}`}
       </button>
       <header className="screen-header">
         <div className="titles">

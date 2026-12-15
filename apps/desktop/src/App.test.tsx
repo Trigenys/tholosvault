@@ -11,6 +11,10 @@ describe("App", () => {
         return { app_version: "0.1.0", format_version: 1, min_format_version: 0 };
       }
       if (cmd === "library_list") return [];
+      if (cmd === "mounts_list") return [];
+      if (cmd === "mount_driver_status") {
+        return { state: "ready", os: "linux", driver: "fuse3", message: "", install_hint: null, install_url: null, detail: null };
+      }
       throw new Error(`commande inattendue : ${cmd}`);
     });
     render(<App />);
@@ -24,6 +28,8 @@ describe("App", () => {
     expect(within(nav).getByRole("link", { name: "Mes archives" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { name: "Mes archives" })).toBeInTheDocument();
     expect(await screen.findByText("Version 0.1.0")).toBeInTheDocument();
+    // Maquette, écran 1 : état du composant d'ouverture en bas de la navigation.
+    expect(await within(nav).findByText("Ouverture comme lecteur : prête")).toBeInTheDocument();
 
     fireEvent.click(within(nav).getByRole("link", { name: "Nouvelle archive" }));
     expect(screen.getByRole("heading", { name: "Nouvelle archive" })).toBeInTheDocument();
@@ -50,6 +56,38 @@ describe("App", () => {
     expect(await within(nav).findByText("Ouverture comme lecteur : prête")).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Mes archives" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(screen.getByRole("button", { name: "← jeux.vault" }));
+    expect(screen.getByRole("heading", { name: "Mes archives" })).toBeInTheDocument();
+  });
+
+  it("« Réparer » depuis Mes archives mène à l'écran 6, et le retour ramène à Mes archives", async () => {
+    const damaged = {
+      ...readable,
+      status: "needs_repair",
+      last_check: {
+        at: Math.floor(Date.now() / 1000) - 300,
+        source: "full_check",
+        healthy: false,
+        repairable: true,
+        damaged_chunks: 4,
+        affected_files: 3,
+        file_len: 1,
+        file_modified_ms: 1,
+      },
+    };
+    mockIPC((cmd) => {
+      if (cmd === "app_info") return { app_version: "0.1.0", format_version: 1, min_format_version: 0 };
+      if (cmd === "library_list") return [damaged];
+      if (cmd === "mounts_list") return [];
+      if (cmd === "mount_driver_status") {
+        return { state: "ready", os: "linux", driver: "fuse3", message: "", install_hint: null, install_url: null, detail: null };
+      }
+      throw new Error(`commande inattendue : ${cmd}`);
+    });
+    render(<App />);
+    const row = (await screen.findByRole("button", { name: "jeux.vault" })).closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Réparer" }));
+    expect(screen.getByRole("heading", { name: "Réparer jeux.vault" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "← Mes archives" }));
     expect(screen.getByRole("heading", { name: "Mes archives" })).toBeInTheDocument();
   });
 

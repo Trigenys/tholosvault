@@ -51,3 +51,20 @@ export function formatDuration(ms: number): string {
 export function formatCount(n: number): string {
   return n.toLocaleString("fr-FR");
 }
+
+/**
+ * Moment passé, en phrase simple : « à l'instant », « il y a 5 min », « il y a 2 h »,
+ * « hier », « il y a 12 jours ». `at` et `now` en secondes depuis l'époque Unix.
+ */
+export function formatAgo(at: number, now: number = Date.now() / 1000): string {
+  const s = Math.max(0, Math.floor(now - at));
+  if (s < 60) return "à l'instant";
+  if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
+  if (s < 86_400) return `il y a ${Math.floor(s / 3600)} h`;
+  const days = Math.floor(s / 86_400);
+  if (days === 1) return "hier";
+  if (days < 60) return `il y a ${days} jours`;
+  const months = Math.floor(days / 30);
+  if (months < 24) return `il y a ${months} mois`;
+  return `il y a ${Math.floor(days / 365)} ans`;
+}

@@ -896,3 +896,40 @@ select:disabled {
   width: 8px;
   height: 8px;
 }
+
+/* Écran 1 « Mes archives » : pastilles « Ouverte sur » et « À contrôler » (maquette : Main). */
+.pill.info {
+  background: #14223f;
+  color: #8fb0f0;
+}
+
+.pill.info::before {
+  background: #4c7bd9;
+}
+
+.pill.neutral {
+  background: var(--nav-active);
+  color: var(--soft);
+}
+
+.pill.neutral::before {
+  background: var(--muted);
+}
+
+/* Fenêtre par défaut (1100 px) : ces colonnes passent à la ligne pour garder les actions visibles. */
+.grid td.wrap {
+  white-space: normal;
+  min-width: 90px;
+}
+
+.grid .nobreak {
+  white-space: nowrap;
+}
+
+@media (max-width: 1180px) {
+  .grid th,
+  .grid td {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
