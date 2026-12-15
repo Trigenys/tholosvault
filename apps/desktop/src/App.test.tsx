@@ -15,6 +15,10 @@ describe("App", () => {
       if (cmd === "mount_driver_status") {
         return { state: "ready", os: "linux", driver: "fuse3", message: "", install_hint: null, install_url: null, detail: null };
       }
+      if (cmd === "settings_get") {
+        return { default_profile: "mixed", default_reserve_percent: 5, mount_dir: null, usage_statistics: false };
+      }
+      if (cmd === "history_list") return [];
       throw new Error(`commande inattendue : ${cmd}`);
     });
     render(<App />);
@@ -37,6 +41,13 @@ describe("App", () => {
 
     fireEvent.click(within(nav).getByRole("link", { name: "Réglages" }));
     expect(screen.getByRole("heading", { name: "Réglages" })).toBeInTheDocument();
+    expect(await screen.findByText("Composant fuse3 installé et prêt")).toBeInTheDocument();
+    expect(await screen.findByText("Version 0.1.0", { selector: "main span" })).toBeInTheDocument();
+
+    // Maquette : « Aide et support » mène au même écran, section d'aide.
+    fireEvent.click(within(nav).getByRole("link", { name: "Aide et support" }));
+    expect(within(nav).getByRole("link", { name: "Aide et support" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("region", { name: "Aide et support" })).toBeInTheDocument();
   });
 
   it("« Ouvrir » d'une archive mène à l'écran 7 et affiche l'état du composant d'ouverture", async () => {

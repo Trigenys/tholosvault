@@ -6,7 +6,7 @@ import Library from "./screens/Library";
 import Mount from "./screens/Mount";
 import NewArchive from "./screens/NewArchive";
 import Repair from "./screens/Repair";
-import Upcoming from "./screens/Upcoming";
+import Settings from "./screens/Settings";
 
 // Navigation et écrans : docs/produit/maquette-desktop.md.
 type Section = "archives" | "create" | "settings" | "help";
@@ -22,17 +22,6 @@ const NAV: { id: Section; label: string }[] = [
   { id: "settings", label: "Réglages" },
   { id: "help", label: "Aide et support" },
 ];
-
-const UPCOMING: Record<Exclude<Section, "archives" | "create">, { title: string; text: string }> = {
-  settings: {
-    title: "Réglages",
-    text: "Bientôt, vous pourrez régler ici le composant d'ouverture, les performances et la vie privée.",
-  },
-  help: {
-    title: "Aide et support",
-    text: "Bientôt, vous trouverez ici l'aide, l'historique des opérations et le fichier de diagnostic.",
-  },
-};
 
 export default function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -56,10 +45,12 @@ export default function App() {
   };
 
   // Détection du composant d'ouverture à l'arrivée sur les écrans 1 et 7 (sans effet de bord).
+  // Écran 8 : affiché dans la section « Ouverture comme lecteur » des réglages.
   const showDriver = view.name === "mount" || view.name === "archives";
+  const needsDriver = showDriver || view.name === "settings" || view.name === "help";
   useEffect(() => {
-    if (showDriver) detectDriver();
-  }, [showDriver]);
+    if (needsDriver) detectDriver();
+  }, [needsDriver]);
 
   const section: Section =
     view.name === "detail" || view.name === "check" || view.name === "repair" || view.name === "mount"
@@ -156,7 +147,13 @@ export default function App() {
           />
         )}
         {(view.name === "settings" || view.name === "help") && (
-          <Upcoming {...UPCOMING[view.name]} />
+          <Settings
+            version={info?.app_version ?? null}
+            driver={driver}
+            driverError={driverError}
+            onCheckDriver={detectDriver}
+            focusHelp={view.name === "help"}
+          />
         )}
       </main>
     </div>
