@@ -301,6 +301,73 @@ export function mountsList(): Promise<MountInfo[]> {
   return invoke<MountInfo[]>("mounts_list");
 }
 
+/** Réglages persistés (`settings::Settings`). */
+export interface Settings {
+  default_profile: ContentProfile;
+  default_reserve_percent: number;
+  mount_dir: string | null;
+  /** Statistiques d'usage anonymes : désactivées par défaut. */
+  usage_statistics: boolean;
+}
+
+export function settingsGet(): Promise<Settings> {
+  return invoke<Settings>("settings_get");
+}
+
+/** Enregistre les réglages après validation par le cœur ; renvoie ce qui a été enregistré. */
+export function settingsUpdate(settings: Settings): Promise<Settings> {
+  return invoke<Settings>("settings_update", { settings });
+}
+
+/** Nature d'une entrée d'historique (`history::HistoryKind`). */
+export type HistoryKind = "created" | "create_cancelled" | "checked" | "repaired" | "opened" | "closed";
+
+/** Une ligne de l'historique (`history::HistoryEntry`). */
+export interface HistoryEntry {
+  /** Date, en secondes depuis l'époque Unix. */
+  at: number;
+  kind: HistoryKind;
+  path: string;
+  name: string;
+  /** Faux si l'action a révélé un problème. */
+  ok: boolean;
+  message: string;
+}
+
+/** Historique, du plus récent au plus ancien. */
+export function historyList(limit?: number): Promise<HistoryEntry[]> {
+  return invoke<HistoryEntry[]>("history_list", { limit: limit ?? null });
+}
+
+/** Fichier de diagnostic enregistré (`diagnostics::DiagnosticExport`). */
+export interface DiagnosticExport {
+  path: string;
+  bytes: number;
+}
+
+/**
+ * Aperçu du fichier de diagnostic (`diagnostics::DiagnosticReport`), sans secrets :
+ * l'UI l'affiche tel quel pour relecture, sans l'interpréter.
+ */
+export function diagnosticsReport(): Promise<Record<string, unknown>> {
+  return invoke<Record<string, unknown>>("diagnostics_report");
+}
+
+/** Enregistre le fichier de diagnostic dans `dest`. */
+export function diagnosticsExport(dest: string): Promise<DiagnosticExport> {
+  return invoke<DiagnosticExport>("diagnostics_export", { dest });
+}
+
+/** Dialogue « Enregistrer sous » du fichier de diagnostic ; `null` si la personne annule. */
+export async function pickDiagnosticDestination(): Promise<string | null> {
+  const selected = await save({
+    title: "Enregistrer le fichier de diagnostic",
+    defaultPath: "tholosvault-diagnostic.json",
+    filters: [{ name: "Fichier de diagnostic", extensions: ["json"] }],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
 /** Message lisible pour une erreur remontée par une commande. */
 export function errorMessage(err: unknown): string {
   if (typeof err === "string") return err;
