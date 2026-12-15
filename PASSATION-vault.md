@@ -919,3 +919,51 @@
   détail ; tests montés et fuse3 dans le job CI desktop (quand `ci.yml` sera libéré).
 - Prochain livrable conseillé : écran 1 complet (état, dernier contrôle, actions par ligne), puis
   progression et « Annuler » sur l'écran 3 ; ensuite écran 8.
+
+## 2026-12-15 14:24 — Routine quotidienne : desktop (écrans 1 Mes archives, 3 progression de la création, 8 Réglages et aide)
+
+- Base : `main` a43dae1 (inchangé). PR ouvertes au départ : #119 à #139 (routines du 2026-12-10 au
+  2026-12-14), #36 (release 0.1.0), R&D (#83, #86, #89, #90, #103, #108, #118). Aucune n'a été touchée.
+  Maquette `Statut : validée` sur `main` : écrans construits selon `docs/produit/maquette-desktop.md`
+  et les planches Main, Creer, Parametres de la maquette interactive. Aucun fichier Rust modifié.
+- Chaîne de release complète (#32, #119, #124, #128) et commandes Rust du cadrage toutes livrées : la
+  routine a donc livré trois écrans, empilés sur #138 (ordre de fusion : #138 → #140 → #141 → #142) :
+  - #140 https://github.com/Trigenys/tholosvault/pull/140 — `feat/desktop-ecran-mes-archives` :
+    écran 1 complet — état (En bon état, À réparer, À contrôler, Ouverte sur …, Ne s'ouvre plus),
+    dernier contrôle en phrase simple, Ouvrir / Fermer / Réparer par ligne, bandeau « à réparer »,
+    composant d'ouverture dans la barre latérale ; retour « ← Mes archives » depuis Réparer.
+  - #141 https://github.com/Trigenys/tholosvault/pull/141 — `feat/desktop-creation-ecran-progression` :
+    écran 3, panneau « Création en cours » (étapes du cœur, pourcentage, temps restant), « Arrêter ».
+  - #142 https://github.com/Trigenys/tholosvault/pull/142 — `feat/desktop-ecran-reglages` : écran 8,
+    composant d'ouverture, statistiques anonymes (désactivées par défaut, persistées), version,
+    fichier de diagnostic (créer, voir avant envoi), historique du jour ; « Réglages » et « Aide et
+    support » y mènent ; `Upcoming.tsx` supprimé.
+  - Écarts à la maquette justifiés dans chaque PR (états « À contrôler » / « Ne s'ouvre plus », 4 barres
+    de création au lieu de 5, pas de « reprendre plus tard », pas de lettre proposée / vitesse / mises
+    à jour : aucune donnée ni commande côté Rust).
+- Preuves : sur #142 (pile complète) : 53 tests front verts (11 fichiers), build front OK ; fmt OK,
+  clippy `-D warnings` 0, 297 tests Rust verts, 6 ignorés (inchangé). App réelle sous Xvfb (fuse3,
+  session D-Bus) sur archives réelles : états et bandeau, ouverture puis fermeture depuis Mes archives
+  (aucun montage résiduel), réparation depuis la ligne (état « En bon état » ensuite), création de
+  240 Mo avec progression puis arrêt (archive existante intacte, SHA-256 identique), réglage persisté
+  dans `settings.json`, fichier de diagnostic exporté sans chemin d'archive. Bench : non concerné,
+  aucun seuil touché.
+- Quasi-incidents (à consigner dans `lessons-learned.md` quand #83 et #89 l'auront libéré) :
+  (1) identité git de l'environnement toujours « Claude » : commits faits avec l'identité neutre
+  `Routine tholosvault` ; (2) pied de page d'attribution réinjecté dans les corps de #140 à #143 même
+  après mise à jour (I-011) : à retirer à la main dans l'interface GitHub ; (3) colonne des actions de
+  Mes archives poussée hors champ dans la fenêtre de 1100 px, vue seulement dans l'app réelle (jsdom
+  ne mesure pas) : corrigé dans #140 — la leçon du 2026-12-14 a payé ; (4) sous Xvfb sans session
+  D-Bus, le dialogue système (portail XDG) reste bloqué sans erreur : lancer l'app par
+  `dbus-run-session` pour vérifier les dialogues, puis démonter le portail de documents
+  (`fusermount3 -u …/doc`) en fin de session.
+- Release : étapes 1 à 4 livrées (#32, #119, #124, #128), non éprouvées. À faire par le mainteneur :
+  fusionner #119 → #124 → #128, **puis** relire et fusionner #36 (crée `v0.1.0`). Aucun tag créé.
+- Desktop : commandes Rust toutes faites ; écrans faits — 1, 3 (avec progression), 4, 5, 6, 7, 8.
+  Restent : écran 2 (premier lancement : accueil, installation du composant d'ouverture, première
+  archive guidée), « Afficher dans l'Explorateur » (`tauri-plugin-opener`, PR dédiée), onglet « État
+  de santé » du détail ; réglages de la maquette sans commande (lettre proposée, vitesse, mises à
+  jour) à livrer côté Rust d'abord ; tests montés et fuse3 dans le job CI desktop (quand `ci.yml`
+  sera libéré).
+- Prochain livrable conseillé : écran 2 (premier lancement), seul écran de la maquette restant ;
+  côté release, rien avant la fusion de la chaîne par le mainteneur.
