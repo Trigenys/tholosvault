@@ -1,15 +1,18 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   archiveCreate,
+  archiveCreateCancel,
   errorMessage,
   folderStats,
   pickArchiveDestination,
   pickFolder,
   type ContentProfile,
   type CreatedArchive,
+  type CreateEvent,
+  type CreateStep,
   type FolderStats,
 } from "../lib/api";
-import { formatBytes, savedPercent } from "../lib/format";
+import { formatBytes, formatDuration, savedPercent } from "../lib/format";
 
 interface Props {
   /** Ouvre le contenu de l'archive créée. */
@@ -39,6 +42,48 @@ const RESERVES: { percent: number; label: string; text: string }[] = [
   { percent: 10, label: "10 %", text: "Renforcée : pour un disque ancien ou des fichiers précieux." },
 ];
 
+// Étapes de la création telles que le cœur les annonce ; lecture, découpage et
+// compression se font en un seul passage (maquette : « Création en cours »).
+const CREATE_STEPS: Record<CreateStep, string> = {
+  reading: "Lecture et compression",
+  tables: "Rangement des fichiers",
+  reserve: "Réserve de secours",
+  finishing: "Finalisation",
+};
+
+/** Avancement affiché pendant la création. */
+interface Progress {
+  steps: CreateStep[];
+  current: CreateStep;
+  bytesDone: number;
+  bytes: number;
+  startedAt: number;
+  now: number;
+}
+
+/** Applique un événement du cœur à l'avancement affiché. */
+export function applyCreateEvent(p: Progress | null, e: CreateEvent, now: number): Progress | null {
+  switch (e.event) {
+    case "started":
+      return { steps: e.steps, current: e.steps[0] ?? "reading", bytesDone: 0, bytes: e.bytes, startedAt: now, now };
+    case "progress":
+      return p && { ...p, current: "reading", bytesDone: e.bytes_done, bytes: e.bytes, now };
+    case "step":
+      return p && { ...p, current: e.step, bytesDone: p.bytes, now };
+    default:
+      return p;
+  }
+}
+
+/** « encore 7 min environ » pendant la lecture, d'après le débit observé ; vide sinon. */
+export function remainingText(p: Progress): string {
+  if (p.current !== "reading" || p.bytesDone <= 0 || p.bytesDone >= p.bytes) return "";
+  const elapsed = p.now - p.startedAt;
+  if (elapsed < 2000) return "";
+  const left = (elapsed * (p.bytes - p.bytesDone)) / p.bytesDone;
+  return left < 1000 ? "presque fini" : `encore ${formatDuration(left)} environ`;
+}
+
 /** Chemin proposé par défaut : un fichier `.vault` à côté du dossier choisi. */
 export function defaultDestination(source: string): string {
   return `${source.replace(/[\\/]+$/, "")}.vault`;
@@ -66,6 +111,10 @@ export default function NewArchive({ onOpen }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedArchive | null>(null);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [stopped, setStopped] = useState(false);
+  const runningDest = useRef("");
 
   const chooseSource = async (path: string) => {
     setError(null);
@@ -107,23 +156,37 @@ export default function NewArchive({ onOpen }: Props) {
   };
 
   const create = async (replace: boolean) => {
+    const target = dest.trim();
+    runningDest.current = target;
     setBusy(true);
     setError(null);
+    setStopped(false);
+    setStopping(false);
+    setProgress(null);
     try {
-      const result = await archiveCreate({
-        source,
-        dest: dest.trim(),
-        profile,
-        reservePercent: reserve,
-        replace,
-      });
-      setCreated(result);
+      const result = await archiveCreate(
+        { source, dest: target, profile, reservePercent: reserve, replace },
+        (e) => setProgress((p) => applyCreateEvent(p, e, Date.now())),
+      );
+      if (result) setCreated(result);
+      else setStopped(true);
     } catch (e) {
       const message = errorMessage(e);
       setExists(message.includes("existe déjà"));
       setError(message);
     } finally {
       setBusy(false);
+      setProgress(null);
+    }
+  };
+
+  const stop = async () => {
+    setStopping(true);
+    try {
+      await archiveCreateCancel(runningDest.current);
+    } catch (e) {
+      setStopping(false);
+      setError(errorMessage(e));
     }
   };
 
@@ -139,6 +202,7 @@ export default function NewArchive({ onOpen }: Props) {
     setExists(false);
     setError(null);
     setCreated(null);
+    setStopped(false);
   };
 
   if (created) {
@@ -338,8 +402,66 @@ export default function NewArchive({ onOpen }: Props) {
       </div>
 
       {busy && (
-        <p role="status" className="muted">
-          Création en cours… Cela peut prendre quelques minutes pour un gros dossier.
+        <section className="create-progress" aria-label="Création en cours">
+          <div className="create-progress-head">
+            <strong className="grow">Création en cours</strong>
+            <span className="muted">{progress ? remainingText(progress) : ""}</span>
+            <button type="button" disabled={stopping} onClick={stop}>
+              {stopping ? "Arrêt demandé…" : "Arrêter"}
+            </button>
+          </div>
+          {progress ? (
+            <ol className="create-stages" aria-label="Étapes de la création">
+              {progress.steps.map((s) => {
+                const index = progress.steps.indexOf(s);
+                const currentIndex = progress.steps.indexOf(progress.current);
+                const done = index < currentIndex;
+                const active = index === currentIndex;
+                const percent =
+                  active && s === "reading" && progress.bytes > 0
+                    ? Math.min(100, Math.floor((progress.bytesDone / progress.bytes) * 100))
+                    : null;
+                const fill = done ? 100 : active ? (percent ?? 50) : 0;
+                return (
+                  <li key={s} className={done ? "done" : active ? "active" : undefined} aria-current={active ? "step" : undefined}>
+                    <span
+                      className="stage-bar"
+                      role="progressbar"
+                      aria-label={CREATE_STEPS[s]}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={done ? 100 : (percent ?? undefined)}
+                      style={{ ["--fill" as string]: `${fill}%` }}
+                    />
+                    {active ? (
+                      <strong>
+                        {CREATE_STEPS[s]}
+                        {percent !== null ? `\u00a0${percent}\u00a0%` : "…"}
+                      </strong>
+                    ) : (
+                      <span>
+                        {CREATE_STEPS[s]}
+                        {done ? " ✓" : ""}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
+            <p className="muted">Préparation…</p>
+          )}
+          <p className="muted small">
+            {stopping
+              ? "L'arrêt prend effet dès la fin du passage en cours. Rien ne sera créé ni remplacé."
+              : "Votre dossier d'origine n'est ni modifié ni supprimé. Si vous arrêtez, rien n'est créé ni remplacé."}
+          </p>
+        </section>
+      )}
+
+      {stopped && !busy && (
+        <p role="status" className="notice">
+          Création arrêtée : aucun fichier n'a été créé ni remplacé. Vous pouvez la relancer quand vous voulez.
         </p>
       )}
 

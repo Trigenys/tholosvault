@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { Channel } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { describe, expect, it, vi } from "vitest";
 import { readable } from "../test/fixtures";
-import NewArchive, { defaultDestination } from "./NewArchive";
+import type { CreateEvent } from "../lib/api";
+import NewArchive, { applyCreateEvent, defaultDestination, remainingText } from "./NewArchive";
 
 // Libellés de référence : docs/produit/maquette-desktop.md (écran 3 et vocabulaire).
 const JARGON = /parité|racine|ratio|monter|zstd|niveau|morceau|merkle/i;
@@ -124,5 +126,114 @@ describe("Nouvelle archive", () => {
   it("propose un fichier .vault à côté du dossier", () => {
     expect(defaultDestination("/home/ana/photos/")).toBe("/home/ana/photos.vault");
     expect(defaultDestination("C:\Users\ana\Jeux")).toBe("C:\Users\ana\Jeux.vault");
+  });
+
+  it("montre la progression par étape pendant la création, puis le bilan", async () => {
+    let emit: (e: CreateEvent) => void = () => {};
+    let finish: (r: unknown) => void = () => {};
+    mockIPC((cmd, args) => {
+      if (cmd === "plugin:dialog|open") return "/home/ana/photos";
+      if (cmd === "folder_stats") return { files: 3, bytes: 4_800_000 };
+      if (cmd === "archive_create") {
+        const a = args as { onEvent: Channel<CreateEvent> };
+        emit = (e) => a.onEvent.onmessage(e);
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      }
+      throw new Error(`commande inattendue : ${cmd}`);
+    });
+    render(<NewArchive onOpen={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Choisir un dossier…" }));
+    await screen.findByText("3 fichiers · 4,8 Mo");
+    next();
+    next();
+    next();
+    fireEvent.click(screen.getByRole("button", { name: "Créer l'archive" }));
+
+    const panel = await screen.findByRole("region", { name: "Création en cours" });
+    expect(within(panel).getByRole("button", { name: "Arrêter" })).toBeEnabled();
+    act(() => {
+      emit({ event: "started", files: 3, bytes: 4_800_000, steps: ["reading", "tables", "reserve", "finishing"] });
+      emit({ event: "progress", files_done: 1, files: 3, bytes_done: 2_976_000, bytes: 4_800_000 });
+    });
+    const stages = within(panel).getByRole("list", { name: "Étapes de la création" });
+    expect(within(stages).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Lecture et compression\u00a062\u00a0%",
+      "Rangement des fichiers",
+      "Réserve de secours",
+      "Finalisation",
+    ]);
+    expect(within(stages).getByRole("progressbar", { name: "Lecture et compression" })).toHaveAttribute(
+      "aria-valuenow",
+      "62",
+    );
+    expect(screen.getByRole("button", { name: "Retour" })).toBeDisabled();
+
+    act(() => emit({ event: "step", step: "reserve" }));
+    expect(within(stages).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Lecture et compression ✓",
+      "Rangement des fichiers ✓",
+      "Réserve de secours…",
+      "Finalisation",
+    ]);
+    expect(document.body.textContent).not.toMatch(JARGON);
+
+    await act(async () => {
+      emit({
+        event: "finished",
+        summary: { files: 3, input_bytes: 4_800_000, archive_bytes: 1_200_000, parity_bytes: 50_000, elapsed_ms: 900 },
+      });
+      finish(created);
+    });
+    expect(await screen.findByRole("heading", { name: "Votre archive est prête" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Création en cours" })).not.toBeInTheDocument();
+  });
+
+  it("« Arrêter » demande l'arrêt au cœur et annonce que rien n'a été créé", async () => {
+    const cancels: string[] = [];
+    let finish: (r: unknown) => void = () => {};
+    mockIPC((cmd, args) => {
+      if (cmd === "plugin:dialog|open") return "/home/ana/photos";
+      if (cmd === "folder_stats") return { files: 3, bytes: 4_800_000 };
+      if (cmd === "archive_create") {
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      }
+      if (cmd === "archive_create_cancel") {
+        cancels.push((args as { dest: string }).dest);
+        return true;
+      }
+      throw new Error(`commande inattendue : ${cmd}`);
+    });
+    render(<NewArchive onOpen={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Choisir un dossier…" }));
+    await screen.findByText("3 fichiers · 4,8 Mo");
+    next();
+    next();
+    next();
+    fireEvent.click(screen.getByRole("button", { name: "Créer l'archive" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Arrêter" }));
+    expect(await screen.findByRole("button", { name: "Arrêt demandé…" })).toBeDisabled();
+    expect(cancels).toEqual(["/home/ana/photos.vault"]);
+
+    await act(async () => finish(null));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Création arrêtée : aucun fichier n'a été créé ni remplacé.",
+    );
+    expect(screen.queryByRole("heading", { name: "Votre archive est prête" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Créer l'archive" })).toBeEnabled();
+  });
+
+  it("estime le temps restant d'après le débit observé pendant la lecture", () => {
+    let p = applyCreateEvent(null, { event: "started", files: 2, bytes: 1000, steps: ["reading", "finishing"] }, 0)!;
+    expect(remainingText(p)).toBe("");
+    p = applyCreateEvent(p, { event: "progress", files_done: 1, files: 2, bytes_done: 250, bytes: 1000 }, 60_000)!;
+    expect(remainingText(p)).toBe("encore 3 min environ");
+    p = applyCreateEvent(p, { event: "step", step: "finishing" }, 61_000)!;
+    expect(remainingText(p)).toBe("");
+    // Un événement de progression sans « started » préalable est ignoré.
+    expect(applyCreateEvent(null, { event: "progress", files_done: 0, files: 1, bytes_done: 0, bytes: 1 }, 0)).toBeNull();
   });
 });

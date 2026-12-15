@@ -933,3 +933,62 @@ select:disabled {
     padding-right: 12px;
   }
 }
+
+/* Écran 3 « Nouvelle archive » : étape Création en cours (maquette : Creer, aperçu de l'étape 4). */
+.create-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 12px;
+  border: 1px dashed var(--line-strong);
+}
+
+.create-progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.create-progress-head .grow {
+  flex-grow: 1;
+}
+
+.create-progress-head button {
+  padding: 6px 12px;
+  border-radius: 6px;
+}
+
+.create-stages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  font-size: 13px;
+}
+
+.create-stages li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.create-stages li.done,
+.create-stages li.active {
+  color: var(--text);
+}
+
+.stage-bar {
+  --fill: 0%;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--accent) var(--fill), #24314a var(--fill));
+}
+
+.create-stages li.done .stage-bar {
+  background: var(--ok);
+}
