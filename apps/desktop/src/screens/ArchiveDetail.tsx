@@ -2,17 +2,20 @@ import { useEffect, useMemo, useState } from "react";
 import {
   archiveOverview,
   errorMessage,
+  libraryList,
   listEntries,
   type ArchiveOverview,
   type EntryRow,
+  type LibraryItem,
 } from "../lib/api";
 import { formatBytes, formatReserve, formatSaved } from "../lib/format";
+import { lastCheckText, statusPill } from "../lib/health";
 import { buildTree, type TreeNode } from "../lib/tree";
 
 interface Props {
   path: string;
   onBack: () => void;
-  /** Ouvre l'écran « Contrôler l'archive ». */
+  /** Ouvre l'écran « Contrôler l'archive » (bouton « Contrôler » et onglet « État de santé »). */
   onCheck: (path: string) => void;
   /** Ouvre l'écran « Ouvrir comme un lecteur ». */
   onMount: (path: string) => void;
@@ -27,6 +30,8 @@ export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props)
   const [error, setError] = useState<string | null>(null);
   // Dossier affiché : suite de noms depuis la racine de l'archive.
   const [folder, setFolder] = useState<string[]>([]);
+  // État et dernier contrôle rangés dans la bibliothèque ; `null` : archive hors bibliothèque.
+  const [item, setItem] = useState<LibraryItem | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -38,6 +43,10 @@ export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props)
         setEntries(e);
       })
       .catch((e) => alive && setError(errorMessage(e)));
+    // Sans bibliothèque lisible, le détail reste utilisable : seul l'état manque.
+    libraryList()
+      .then((items) => alive && setItem(items.find((i) => i.path === path) ?? null))
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
@@ -52,6 +61,8 @@ export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props)
     return nodes;
   }, [tree, folder]);
   const name = path.split(/[\\/]/).pop() ?? path;
+  const pill = item && item.status !== "unreadable" ? statusPill(item.status) : null;
+  const lastCheck = lastCheckText(item ?? { last_check: null, stale: false });
 
   return (
     <section className="screen">
@@ -62,7 +73,7 @@ export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props)
         <div className="titles">
           <div className="title-row">
             <h1>{name}</h1>
-            {overview && <span className="pill ok">Prête</span>}
+            {overview && pill && <span className={`pill ${pill.tone}`}>{pill.label}</span>}
           </div>
           <span className="lead">
             Ce que contient l'archive. Vous pouvez parcourir les dossiers sans rien extraire.
@@ -106,7 +117,7 @@ export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props)
           </div>
           <div className="card">
             <span className="label">Dernier contrôle</span>
-            <strong className="small">Pas encore contrôlée</strong>
+            <strong className="small">{lastCheck.charAt(0).toUpperCase() + lastCheck.slice(1)}</strong>
           </div>
         </div>
       )}
@@ -115,7 +126,8 @@ export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props)
         <button type="button" role="tab" aria-selected="true">
           Contenu
         </button>
-        <button type="button" role="tab" aria-selected="false" disabled title={SOON}>
+        {/* Maquette : l'onglet mène à l'écran 5 « Contrôler l'archive ». */}
+        <button type="button" role="tab" aria-selected="false" onClick={() => onCheck(path)} disabled={error !== null}>
           État de santé
         </button>
       </div>

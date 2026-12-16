@@ -10,7 +10,8 @@ import {
   type LibraryItem,
   type MountInfo,
 } from "../lib/api";
-import { formatAgo, formatBytes, formatSaved } from "../lib/format";
+import { formatBytes, formatSaved } from "../lib/format";
+import { lastCheckText, statusPill } from "../lib/health";
 
 interface Props {
   onOpen: (path: string) => void;
@@ -19,22 +20,6 @@ interface Props {
   onMount: (path: string) => void;
   /** « Réparer » : écran 6 pour cette archive. */
   onRepair: (path: string) => void;
-}
-
-/** « 3 fichiers abîmés », « 1 partie abîmée » (réserve seule touchée). */
-function damagePhrase(files: number, chunks: number): string {
-  if (files > 0) return `${files} fichier${files > 1 ? "s" : ""} abîmé${files > 1 ? "s" : ""}`;
-  return `${chunks} partie${chunks > 1 ? "s" : ""} abîmée${chunks > 1 ? "s" : ""}`;
-}
-
-/** Colonne « Dernier contrôle » : quand, et ce qu'il a trouvé. */
-function lastCheckText(item: LibraryItem): string {
-  const c = item.last_check;
-  if (!c) return "pas encore contrôlée";
-  const when = formatAgo(c.at);
-  if (item.stale) return `${when} · modifiée depuis, à contrôler`;
-  if (c.healthy) return `${when} · tout va bien`;
-  return `${when} · ${damagePhrase(c.affected_files, c.damaged_chunks)}`;
 }
 
 /** Pastille « État » : ouverte comme lecteur d'abord, sinon l'état rangé par le cœur. */
@@ -50,20 +35,12 @@ function StatusPill({ item, mount }: { item: LibraryItem; mount: MountInfo | und
       </span>
     );
   }
-  switch (item.status) {
-    case "healthy":
-      return <span className="pill ok">En bon état</span>;
-    case "needs_repair":
-      return <span className="pill bad">À réparer</span>;
-    case "unreadable":
-      return (
-        <span className="pill bad" title={item.error ?? undefined}>
-          Ne s'ouvre plus
-        </span>
-      );
-    default:
-      return <span className="pill neutral">À contrôler</span>;
-  }
+  const { label, tone } = statusPill(item.status);
+  return (
+    <span className={`pill ${tone}`} title={item.status === "unreadable" ? (item.error ?? undefined) : undefined}>
+      {label}
+    </span>
+  );
 }
 
 /** Écran « Mes archives » (maquette, écran 1). */
