@@ -967,3 +967,52 @@
   sera libéré).
 - Prochain livrable conseillé : écran 2 (premier lancement), seul écran de la maquette restant ;
   côté release, rien avant la fusion de la chaîne par le mainteneur.
+
+## 2026-12-16 14:30 — Routine quotidienne : desktop (« Afficher dans l'Explorateur », écran 2 Premier lancement, état du détail)
+
+- Base : `main` a43dae1 (inchangé). PR ouvertes au départ : #119 à #143 (routines du 2026-12-10 au
+  2026-12-15), #36 (release 0.1.0), R&D (#83, #86, #89, #90, #103, #108, #118). Aucune n'a été touchée.
+  Maquette `Statut : validée` sur `main` : écrans construits selon `docs/produit/maquette-desktop.md`
+  et les planches Onboarding, Monter et Detail de la maquette interactive.
+- Chaîne de release complète (#32, #119, #124, #128) et commandes Rust du cadrage toutes livrées : la
+  routine a livré trois PR desktop, empilées sur #142 (ordre de fusion : #142 → #144 → #145 → #146) :
+  - #144 https://github.com/Trigenys/tholosvault/pull/144 — `feat/desktop-afficher-lecteur` :
+    commande `mount_reveal(path)` (`tauri-plugin-opener` 2.7.3 côté Rust seulement, aucune permission
+    `opener:*` au front ; lettre `T:` ouverte à `T:\`), bouton « Afficher dans l'Explorateur » de
+    l'écran 7. `Cargo.lock` : ajouts seulement, `tauri` non rétrogradé (I-010 vérifiée).
+  - #145 https://github.com/Trigenys/tholosvault/pull/145 — `feat/desktop-premier-lancement` : écran 2
+    (Bienvenue, Composant d'ouverture, C'est prêt) ; `first_run_status` / `first_run_complete`
+    (marqueur `first_run.json` à côté des réglages, accueil sauté si la bibliothèque a une archive),
+    `driver_open_install_page` (seule l'adresse officielle WinFsp peut être ouverte).
+  - #146 https://github.com/Trigenys/tholosvault/pull/146 — `feat/desktop-detail-etat-de-sante` :
+    détail avec état et dernier contrôle réels, onglet « État de santé » → écran 5 ;
+    `src/lib/health.ts` partagé avec Mes archives. Aucun fichier Rust.
+  - Écarts à la maquette justifiés dans #145 (étapes 1 et 3 absentes de la planche, version de l'OS
+    non fournie par le cœur, marche à suivre fuse3 au lieu d'« Installer », pas de case « j'ai
+    compris » : la maquette fait foi sur le cadrage).
+- Preuves : sur #146 (pile complète) : fmt OK, clippy `-D warnings` 0, 306 tests Rust verts, 7 ignorés
+  (297 / 6 au départ) ; test monté fuse3 de `mount_reveal` exécuté (`--include-ignored`) et vert ;
+  63 tests front verts (12 fichiers), build front OK. App réelle sous Xvfb + D-Bus sur archives
+  réelles : lecteur ouvert puis « Afficher » (le greffon lance `gio open <point de montage>` ; pas de
+  gestionnaire de fichiers dans le conteneur) puis fermé, aucun montage résiduel ; accueil complet
+  sur profil vierge, marqueur écrit, relance directe sur Mes archives ; accueil sauté avec une
+  archive en bibliothèque ; détail « À contrôler » → « État de santé » → contrôle → « En bon état »,
+  « À l'instant · tout va bien ». Bench : non concerné, aucun seuil touché.
+- Quasi-incidents (à consigner dans `lessons-learned.md` quand #83 et #89 l'auront libéré) :
+  (1) identité git de l'environnement toujours « Claude » : commits faits avec l'identité neutre
+  `Routine tholosvault` ; (2) pied de page d'attribution réinjecté dans les corps de #144 à #147 même
+  après mise à jour (I-011) : à retirer à la main dans l'interface GitHub ; (3) message d'échec de
+  `mount_reveal` exposant la commande système et son code de sortie, vu seulement dans l'app réelle
+  (jsdom simule l'IPC) : remplacé par une phrase actionnable avant la PR — la vérification dans
+  l'app réelle (leçon du 2026-12-14) a encore payé.
+- Release : étapes 1 à 4 livrées (#32, #119, #124, #128), non éprouvées. À faire par le mainteneur :
+  fusionner #119 → #124 → #128, **puis** relire et fusionner #36 (crée `v0.1.0`). Aucun tag créé.
+- Desktop : commandes Rust toutes faites ; écrans de la maquette tous faits — 1 à 8 (2 avec #145),
+  « Afficher dans l'Explorateur » (#144), état du détail (#146). Restent : « Extraire… » (désactivé :
+  commande Rust d'extraction à livrer d'abord, `vault-core` l'a déjà) ; réglages de la maquette sans
+  commande (performances / mémoire, lettre proposée, mises à jour) ; tests montés et fuse3 dans le
+  job CI desktop (quand `ci.yml` sera libéré) ; en-tête du détail qui passe à la ligne dans la
+  fenêtre de 1100 px (pré-existant) ; icônes définitives.
+- Prochain livrable conseillé : commande Tauri `archive_extract` (sélective, en flux, idempotente,
+  progression et annulation, adaptateur de `vault-core` comme `tholos extract`) puis bouton
+  « Extraire… » des écrans 4 et 2 ; côté release, rien avant la fusion de la chaîne par le mainteneur.
