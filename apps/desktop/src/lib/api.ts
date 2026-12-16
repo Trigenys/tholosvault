@@ -296,6 +296,11 @@ export function archiveUnmount(path: string): Promise<UnmountOutcome> {
   return invoke<UnmountOutcome>("archive_unmount", { path });
 }
 
+/** Ouvre le lecteur d'une archive ouverte dans le gestionnaire de fichiers ; renvoie l'emplacement. */
+export function mountReveal(path: string): Promise<string> {
+  return invoke<string>("mount_reveal", { path });
+}
+
 /** Archives ouvertes comme lecteurs. */
 export function mountsList(): Promise<MountInfo[]> {
   return invoke<MountInfo[]>("mounts_list");

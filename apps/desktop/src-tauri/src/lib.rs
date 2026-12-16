@@ -13,6 +13,7 @@ pub mod history;
 pub mod library;
 pub mod mount;
 pub mod repair;
+pub mod reveal;
 pub mod settings;
 mod store;
 
@@ -41,6 +42,12 @@ pub const SETTINGS_FILE: &str = "settings.json";
 pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
         .plugin(tauri_plugin_dialog::init())
+        // Greffon utilisé côté Rust seulement (`reveal`) : liens JS non interceptés.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .manage(Checks::default())
         .manage(Creations::default())
         .manage(History::default())
@@ -62,6 +69,7 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             mount::archive_mount,
             mount::archive_unmount,
             mount::mounts_list,
+            reveal::mount_reveal,
             settings::settings_get,
             settings::settings_update,
             settings::settings_reset,

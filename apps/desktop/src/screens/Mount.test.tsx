@@ -29,9 +29,15 @@ const info = (path: string, mountpoint: string): MountInfo => ({
   mounted_at: 1_765_000_000,
 });
 
-function setup(opts: { driver: DriverStatus | null; path?: string | null; unmountError?: string }) {
+function setup(opts: {
+  driver: DriverStatus | null;
+  path?: string | null;
+  unmountError?: string;
+  revealError?: string;
+}) {
   let mounted: MountInfo[] = [info("/archives/jeux-2026.vault", "/run/user/1000/lecteurs/jeux-2026")];
   const requests: { path: string; mountpoint: string | null }[] = [];
+  const revealed: string[] = [];
   mockIPC((cmd, args) => {
     const a = args as { path: string; request: { path: string; mountpoint: string | null } };
     if (cmd === "mounts_list") return mounted;
@@ -40,6 +46,11 @@ function setup(opts: { driver: DriverStatus | null; path?: string | null; unmoun
       const m = info(a.request.path, a.request.mountpoint ?? "/run/user/1000/lecteurs/photos");
       mounted = [...mounted, m];
       return m;
+    }
+    if (cmd === "mount_reveal") {
+      if (opts.revealError) throw opts.revealError;
+      revealed.push(a.path);
+      return mounted.find((x) => x.path === a.path)!.mountpoint;
     }
     if (cmd === "archive_unmount") {
       if (opts.unmountError) throw opts.unmountError;
@@ -59,7 +70,7 @@ function setup(opts: { driver: DriverStatus | null; path?: string | null; unmoun
       onBack={onBack}
     />,
   );
-  return { requests, onBack, onRetryDriver };
+  return { requests, revealed, onBack, onRetryDriver };
 }
 
 describe("Ouvrir comme un lecteur", () => {
@@ -138,5 +149,25 @@ describe("Ouvrir comme un lecteur", () => {
     expect(await within(list).findByRole("alert")).toHaveTextContent("Impossible de fermer le lecteur");
     expect(within(list).getByText(/jeux-2026.vault sur/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "← Mes archives" })).toBeInTheDocument();
+  });
+
+  it("affiche un lecteur ouvert dans le gestionnaire de fichiers en ne transmettant que l'archive", async () => {
+    const { revealed } = setup({ driver: linuxReady, path: null });
+    const list = screen.getByRole("region", { name: "Ouvertes en ce moment" });
+    fireEvent.click(await within(list).findByRole("button", { name: "Afficher dans votre gestionnaire de fichiers" }));
+    await vi.waitFor(() => expect(revealed).toEqual(["/archives/jeux-2026.vault"]));
+    expect(within(list).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("sous Windows, le bouton porte le libellé de la maquette ; un échec s'affiche sans fermer le lecteur", async () => {
+    setup({
+      driver: windowsReady,
+      path: null,
+      revealError: "aucun gestionnaire de fichiers n'a répondu : ouvrez « E:\\ » à la main.",
+    });
+    const list = screen.getByRole("region", { name: "Ouvertes en ce moment" });
+    fireEvent.click(await within(list).findByRole("button", { name: "Afficher dans l'Explorateur" }));
+    expect(await within(list).findByRole("alert")).toHaveTextContent("ouvrez « E:\\ » à la main");
+    expect(within(list).getByText(/jeux-2026.vault sur/)).toBeInTheDocument();
   });
 });
