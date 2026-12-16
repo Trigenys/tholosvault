@@ -3,6 +3,7 @@ import {
   archiveMount,
   archiveUnmount,
   errorMessage,
+  mountReveal,
   mountsList,
   type DriverStatus,
   type MountInfo,
@@ -59,6 +60,16 @@ export default function Mount({ path, driver, onRetryDriver, onBack }: Props) {
     } finally {
       setBusy(null);
       reload();
+    }
+  };
+
+  // « Afficher dans l'Explorateur » : seule l'archive est transmise, le côté Rust retrouve son lecteur.
+  const reveal = async (m: MountInfo) => {
+    setCloseError(null);
+    try {
+      await mountReveal(m.path);
+    } catch (e) {
+      setCloseError(errorMessage(e));
     }
   };
 
@@ -176,6 +187,9 @@ export default function Mount({ path, driver, onRetryDriver, onBack }: Props) {
                     <span className="dot ok" aria-hidden="true" /> Fonctionne normalement
                   </span>
                 </span>
+                <button type="button" onClick={() => reveal(m)} disabled={busy === m.path}>
+                  Afficher dans {explorer}
+                </button>
                 <button type="button" onClick={() => close(m)} disabled={busy !== null}>
                   {busy === m.path ? "Fermeture…" : "Fermer"}
                 </button>
