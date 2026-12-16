@@ -9,6 +9,7 @@ pub mod commands;
 pub mod create;
 pub mod diagnostics;
 pub mod driver;
+pub mod first_run;
 pub mod history;
 pub mod library;
 pub mod mount;
@@ -66,6 +67,9 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             check::archive_check_cancel,
             repair::archive_repair,
             driver::mount_driver_status,
+            driver::driver_open_install_page,
+            first_run::first_run_status,
+            first_run::first_run_complete,
             mount::archive_mount,
             mount::archive_unmount,
             mount::mounts_list,

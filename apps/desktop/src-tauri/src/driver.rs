@@ -4,7 +4,10 @@
 //!
 //! Type d'échange (JSON, champs en `snake_case`) : `mount_driver_status()`
 //! renvoie [`DriverStatus`], jamais d'erreur : l'absence de pilote est un
-//! état à afficher, pas un échec.
+//! état à afficher, pas un échec. `driver_open_install_page()` ouvre la page
+//! d'installation officielle dans le navigateur (« Installer (1 minute) » de
+//! l'écran 2) et renvoie son adresse ; seule une adresse connue de ce module
+//! peut être ouverte, jamais une adresse venue de l'interface.
 //!
 //! | OS | Pilote | Prise en charge |
 //! |---|---|---|
@@ -13,6 +16,7 @@
 //! | macOS | macFUSE | non (aucun adaptateur dans `vault-mount`) |
 
 use serde::Serialize;
+use tauri_plugin_opener::OpenerExt;
 use vault_mount::{Backend, MountError};
 
 /// Page d'installation de WinFsp.
@@ -148,4 +152,34 @@ pub fn detect() -> DriverStatus {
 #[tauri::command]
 pub fn mount_driver_status() -> DriverStatus {
     detect()
+}
+
+/// Page d'installation à ouvrir pour `status`, ou la marche à suivre quand il
+/// n'y en a pas (composant déjà prêt, fuse3 par le gestionnaire de paquets,
+/// macOS non pris en charge).
+pub fn install_page(status: &DriverStatus) -> Result<String, String> {
+    match (&status.state, &status.install_url) {
+        (DriverState::Ready, _) => {
+            Err("le composant d'ouverture est déjà installé : rien à faire.".into())
+        }
+        (DriverState::Missing, Some(url)) => Ok(url.clone()),
+        (DriverState::Missing, None) => Err(status
+            .install_hint
+            .clone()
+            .unwrap_or_else(|| status.message.clone())),
+        (DriverState::Unsupported, _) => Err(status.message.clone()),
+    }
+}
+
+/// Ouvre la page d'installation officielle du composant d'ouverture dans le
+/// navigateur ; renvoie son adresse.
+#[tauri::command]
+pub fn driver_open_install_page<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<String, String> {
+    let url = install_page(&detect())?;
+    app.opener()
+        .open_url(url.clone(), None::<&str>)
+        .map_err(|_| format!("aucun navigateur n'a répondu : ouvrez {url} à la main."))?;
+    Ok(url)
 }

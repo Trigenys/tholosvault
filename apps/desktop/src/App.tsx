@@ -1,10 +1,19 @@
 import { useEffect, useState } from "react";
-import { appInfo, errorMessage, mountDriverStatus, type AppInfo, type DriverStatus } from "./lib/api";
+import {
+  appInfo,
+  errorMessage,
+  firstRunComplete,
+  firstRunStatus,
+  mountDriverStatus,
+  type AppInfo,
+  type DriverStatus,
+} from "./lib/api";
 import ArchiveDetail from "./screens/ArchiveDetail";
 import Check from "./screens/Check";
 import Library from "./screens/Library";
 import Mount from "./screens/Mount";
 import NewArchive from "./screens/NewArchive";
+import Onboarding from "./screens/Onboarding";
 import Repair from "./screens/Repair";
 import Settings from "./screens/Settings";
 
@@ -27,11 +36,17 @@ export default function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<View>({ name: "archives" });
+  // Écran 2 : `null` tant que l'état de l'accueil n'est pas connu.
+  const [welcome, setWelcome] = useState<boolean | null>(null);
 
   useEffect(() => {
     appInfo()
       .then(setInfo)
       .catch((e) => setError(errorMessage(e)));
+    firstRunStatus()
+      .then((s) => setWelcome(!s.completed))
+      // Sans réponse, l'accueil n'est pas imposé : Mes archives reste accessible.
+      .catch(() => setWelcome(false));
   }, []);
 
   const [driver, setDriver] = useState<DriverStatus | null>(null);
@@ -47,7 +62,7 @@ export default function App() {
   // Détection du composant d'ouverture à l'arrivée sur les écrans 1 et 7 (sans effet de bord).
   // Écran 8 : affiché dans la section « Ouverture comme lecteur » des réglages.
   const showDriver = view.name === "mount" || view.name === "archives";
-  const needsDriver = showDriver || view.name === "settings" || view.name === "help";
+  const needsDriver = welcome === true || showDriver || view.name === "settings" || view.name === "help";
   useEffect(() => {
     if (needsDriver) detectDriver();
   }, [needsDriver]);
@@ -57,6 +72,20 @@ export default function App() {
       ? "archives"
       : view.name;
   const toArchives = () => setView({ name: "archives" });
+
+  const finishWelcome = (then: "create" | "archives") => {
+    // Un échec d'enregistrement ne bloque pas : l'accueil sera simplement proposé au prochain lancement.
+    firstRunComplete().catch(() => undefined);
+    setView({ name: then });
+    setWelcome(false);
+  };
+
+  if (welcome === null) return null;
+  if (welcome) {
+    return (
+      <Onboarding driver={driver} driverError={driverError} onCheckDriver={detectDriver} onFinish={finishWelcome} />
+    );
+  }
 
   return (
     <div className="shell">
