@@ -1062,3 +1062,168 @@ select:disabled {
 .history p {
   margin: 10px 0 0;
 }
+
+/* Écran 2 « Premier lancement » (maquette : Onboarding). */
+.welcome {
+  min-height: 100vh;
+  padding: 48px 24px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: var(--bg);
+}
+
+.welcome-main {
+  width: 100%;
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.welcome-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--accent);
+}
+
+.welcome-brand {
+  color: var(--text);
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.welcome-count {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.welcome-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  color: var(--muted);
+}
+
+.welcome-steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.welcome-steps li.done {
+  color: var(--soft);
+}
+
+.welcome-steps li[aria-current="step"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.welcome-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-mid);
+}
+
+.welcome-bar.on {
+  background: var(--accent);
+}
+
+.welcome-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 32px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.welcome-card h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.welcome-card p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.welcome-card p.small {
+  font-size: 13px;
+}
+
+.welcome-driver {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--field);
+  border: 1px solid var(--line-mid);
+}
+
+.welcome-fact {
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.welcome-fact .label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.welcome-fact strong {
+  font-weight: 600;
+}
+
+.welcome-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.welcome-state .dot {
+  width: 8px;
+  height: 8px;
+}
+
+.dot.warn {
+  background: var(--accent);
+}
+
+.welcome .help-box {
+  line-height: 1.6;
+}
+
+.welcome button {
+  padding: 10px 18px;
+}
+
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.welcome-actions-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+button.quiet {
+  border-color: transparent;
+  color: var(--soft);
+}

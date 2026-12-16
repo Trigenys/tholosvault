@@ -296,6 +296,26 @@ export function archiveUnmount(path: string): Promise<UnmountOutcome> {
   return invoke<UnmountOutcome>("archive_unmount", { path });
 }
 
+/** Ouvre la page d'installation officielle du composant d'ouverture ; renvoie son adresse. */
+export function driverOpenInstallPage(): Promise<string> {
+  return invoke<string>("driver_open_install_page");
+}
+
+/** Où en est l'accueil du premier lancement (`first_run::FirstRunStatus`). */
+export interface FirstRunStatus {
+  completed: boolean;
+  completed_at: number | null;
+}
+
+export function firstRunStatus(): Promise<FirstRunStatus> {
+  return invoke<FirstRunStatus>("first_run_status");
+}
+
+/** Marque l'accueil comme terminé (idempotent). */
+export function firstRunComplete(): Promise<FirstRunStatus> {
+  return invoke<FirstRunStatus>("first_run_complete");
+}
+
 /** Ouvre le lecteur d'une archive ouverte dans le gestionnaire de fichiers ; renvoie l'emplacement. */
 export function mountReveal(path: string): Promise<string> {
   return invoke<string>("mount_reveal", { path });

@@ -7,6 +7,7 @@ import { readable } from "./test/fixtures";
 describe("App", () => {
   it("affiche la navigation de la maquette, Mes archives et la version", async () => {
     mockIPC((cmd) => {
+      if (cmd === "first_run_status") return { completed: true, completed_at: 1_765_000_000 };
       if (cmd === "app_info") {
         return { app_version: "0.1.0", format_version: 1, min_format_version: 0 };
       }
@@ -22,7 +23,7 @@ describe("App", () => {
       throw new Error(`commande inattendue : ${cmd}`);
     });
     render(<App />);
-    const nav = screen.getByRole("navigation", { name: "Navigation principale" });
+    const nav = await screen.findByRole("navigation", { name: "Navigation principale" });
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([
       "Mes archives",
       "Nouvelle archive",
@@ -52,6 +53,7 @@ describe("App", () => {
 
   it("« Ouvrir » d'une archive mène à l'écran 7 et affiche l'état du composant d'ouverture", async () => {
     mockIPC((cmd) => {
+      if (cmd === "first_run_status") return { completed: true, completed_at: 1_765_000_000 };
       if (cmd === "app_info") return { app_version: "0.1.0", format_version: 1, min_format_version: 0 };
       if (cmd === "library_list") return [readable];
       if (cmd === "mounts_list") return [];
@@ -86,6 +88,7 @@ describe("App", () => {
       },
     };
     mockIPC((cmd) => {
+      if (cmd === "first_run_status") return { completed: true, completed_at: 1_765_000_000 };
       if (cmd === "app_info") return { app_version: "0.1.0", format_version: 1, min_format_version: 0 };
       if (cmd === "library_list") return [damaged];
       if (cmd === "mounts_list") return [];
@@ -108,5 +111,42 @@ describe("App", () => {
     });
     render(<App />);
     expect(await screen.findByText(/n'arrive pas à lire les archives/)).toBeInTheDocument();
+  });
+
+  it("premier lancement : l'accueil passe avant Mes archives, puis n'est plus proposé", async () => {
+    let completed = false;
+    let completions = 0;
+    mockIPC((cmd) => {
+      if (cmd === "first_run_status") return { completed, completed_at: completed ? 1 : null };
+      if (cmd === "first_run_complete") {
+        completed = true;
+        completions += 1;
+        return { completed: true, completed_at: 1 };
+      }
+      if (cmd === "app_info") return { app_version: "0.1.0", format_version: 1, min_format_version: 0 };
+      if (cmd === "library_list") return [];
+      if (cmd === "mounts_list") return [];
+      if (cmd === "settings_get") {
+        return { default_profile: "mixed", default_reserve_percent: 5, mount_dir: null, usage_statistics: false };
+      }
+      if (cmd === "mount_driver_status") {
+        return { state: "ready", os: "linux", driver: "fuse3", message: "", install_hint: null, install_url: null, detail: null };
+      }
+      throw new Error(`commande inattendue : ${cmd}`);
+    });
+    const { unmount } = render(<App />);
+    expect(await screen.findByRole("heading", { name: "Bienvenue dans tholosvault" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Navigation principale" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    expect(await screen.findByText("Installé")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continuer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Créer ma première archive" }));
+    expect(await screen.findByRole("heading", { name: "Nouvelle archive" })).toBeInTheDocument();
+    expect(completions).toBe(1);
+    unmount();
+
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Mes archives" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Bienvenue dans tholosvault" })).not.toBeInTheDocument();
   });
 });
