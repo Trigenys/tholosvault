@@ -16,11 +16,60 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Manager, State};
 use vault_core::{ContentProfile, RESERVE_CHOICES};
 
 /// Schéma du fichier : clés ajoutées seulement, jamais renommées.
 pub const SCHEMA: &str = "tholos-desktop-settings/1";
+
+/// Lettres de lecteur proposables sous Windows (A: à D: : disquettes et
+/// disque système, comme l'écran « Ouvrir comme un lecteur »).
+pub const DRIVE_LETTERS: &str = "EFGHIJKLMNOPQRSTUVWXYZ";
+
+/// « Vitesse » (section « Performances » de l'écran 8) : part de l'ordinateur
+/// consacrée aux calculs parallèles de l'app (aujourd'hui, le calcul de la
+/// réserve de secours à la création d'une archive).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Speed {
+    /// « Automatique » : tous les cœurs sauf un, laissé à l'interface et au système.
+    #[default]
+    Auto,
+    /// « Économiser l'ordinateur » : la moitié des cœurs.
+    Economy,
+    /// « Le plus vite possible » : tous les cœurs.
+    Fastest,
+}
+
+impl Speed {
+    /// Nombre de fils de calcul pour `available` cœurs (au moins un).
+    pub fn worker_threads(self, available: usize) -> usize {
+        let n = available.max(1);
+        match self {
+            Speed::Auto => (n - 1).max(1),
+            Speed::Economy => (n / 2).max(1),
+            Speed::Fastest => n,
+        }
+    }
+
+    /// Exécute `work` avec le nombre de fils de calcul de ce réglage (pool
+    /// rayon dédié, celui qu'utilise le cœur pour la réserve de secours).
+    /// Si le pool ne peut être créé, `work` tourne avec le pool global.
+    pub fn run<T: Send>(self, work: impl FnOnce() -> T + Send) -> T {
+        let available = std::thread::available_parallelism().map_or(1, |n| n.get());
+        match rayon::ThreadPoolBuilder::new()
+            .num_threads(self.worker_threads(available))
+            .thread_name(|i| format!("tholos-calcul-{i}"))
+            .build()
+        {
+            Ok(pool) => pool.install(work),
+            Err(e) => {
+                eprintln!("tholosvault : réglage de vitesse non appliqué ({e}).");
+                work()
+            }
+        }
+    }
+}
 
 /// Réglages de l'app. Toute clé absente du fichier prend sa valeur par défaut.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +86,16 @@ pub struct Settings {
     /// seulement par la personne (cadrage §4.3). Aucune n'est collectée ni
     /// envoyée dans cette version : le réglage enregistre le choix.
     pub usage_statistics: bool,
+    /// « Lettre proposée » (Windows) : lettre essayée en premier quand la
+    /// personne laisse « Automatique » à l'ouverture comme un lecteur ;
+    /// `None` : « La première libre ». Ignorée hors Windows.
+    pub preferred_drive_letter: Option<String>,
+    /// « Vitesse » (section « Performances »).
+    pub speed: Speed,
+    /// « Chercher les mises à jour au démarrage » : activé par défaut (maquette).
+    /// Aucune recherche n'est faite dans cette version (binaires publiés sur
+    /// GitHub Releases) : le réglage enregistre le choix.
+    pub check_updates_at_startup: bool,
 }
 
 impl Default for Settings {
@@ -46,6 +105,9 @@ impl Default for Settings {
             default_reserve_percent: 5,
             mount_dir: None,
             usage_statistics: false,
+            preferred_drive_letter: None,
+            speed: Speed::default(),
+            check_updates_at_startup: true,
         }
     }
 }
@@ -74,6 +136,14 @@ impl Settings {
                 ));
             }
         }
+        if let Some(letter) = &self.preferred_drive_letter {
+            if normalize_letter(letter).is_none() {
+                return Err(format!(
+                    "lettre de lecteur « {letter} » non proposée : choisissez une lettre de E: à Z:, \
+                     ou « La première libre »."
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -85,6 +155,24 @@ impl Settings {
             None => default_root.to_path_buf(),
         }
     }
+}
+
+/// `"e"`, `"E:"`, `"E:\\"` → `"E:"` ; `None` hors de E: à Z:.
+pub fn normalize_letter(letter: &str) -> Option<String> {
+    let t = letter.trim().trim_end_matches(['\\', '/']);
+    let t = t.strip_suffix(':').unwrap_or(t);
+    let mut chars = t.chars();
+    let c = chars.next()?.to_ascii_uppercase();
+    (chars.next().is_none() && DRIVE_LETTERS.contains(c)).then(|| format!("{c}:"))
+}
+
+/// Réglage de vitesse en vigueur ; « Automatique » si les réglages manquent
+/// ou sont illisibles (une création ne doit pas échouer pour ce réglage).
+pub fn current_speed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Speed {
+    app.try_state::<SettingsStore>()
+        .and_then(|s| s.get().ok())
+        .map(|s| s.speed)
+        .unwrap_or_default()
 }
 
 #[derive(Serialize, Deserialize)]
@@ -120,8 +208,13 @@ impl SettingsStore {
     }
 
     /// Valide puis enregistre `settings` (remplacement complet).
-    pub fn update(&self, settings: Settings) -> Result<Settings, String> {
+    pub fn update(&self, mut settings: Settings) -> Result<Settings, String> {
         settings.validate()?;
+        // Forme unique enregistrée : « E: ».
+        settings.preferred_drive_letter = settings
+            .preferred_drive_letter
+            .as_deref()
+            .and_then(normalize_letter);
         let _guard = self.lock.lock().map_err(|_| poisoned())?;
         self.save(&settings)?;
         Ok(settings)

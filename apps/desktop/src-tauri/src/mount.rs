@@ -390,6 +390,25 @@ fn default_mountpoint(
     Err("trop de lecteurs ouverts pour cette archive : fermez-en un puis réessayez.".into())
 }
 
+/// Lettre de lecteur proposée par les réglages, si elle n'est pas prise
+/// (`taken`). `None` : réglage « La première libre », lettre prise ou
+/// réglages illisibles (l'ordre automatique s'applique alors).
+pub fn preferred_letter<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    taken: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let settings = app
+        .try_state::<crate::settings::SettingsStore>()?
+        .get()
+        .ok()?;
+    pick_letter(settings.preferred_drive_letter.as_deref(), taken)
+}
+
+/// Partie pure de [`preferred_letter`] : lettre normalisée (`E:`) si elle est valide et libre.
+pub fn pick_letter(preferred: Option<&str>, taken: impl Fn(&str) -> bool) -> Option<String> {
+    crate::settings::normalize_letter(preferred?).filter(|l| !taken(l))
+}
+
 /// Dossier parent des lecteurs : réglage « emplacement des lecteurs », sinon
 /// `lecteurs/` dans le cache de l'app. Des réglages illisibles bloquent
 /// l'ouverture avec leur message (plutôt qu'un emplacement inattendu).
@@ -412,6 +431,12 @@ pub async fn archive_mount<R: tauri::Runtime>(
     request: MountRequest,
 ) -> Result<MountInfo, String> {
     let root = default_root(&app)?;
+    let mut request = request;
+    if cfg!(windows) && request.mountpoint.is_none() {
+        // « Lettre proposée » (Réglages) : essayée en premier si elle est libre,
+        // sinon l'ordre automatique s'applique.
+        request.mountpoint = preferred_letter(&app, |l| Path::new(&format!("{l}\\")).exists());
+    }
     let handle = app.clone();
     let info = tauri::async_runtime::spawn_blocking(move || {
         handle.state::<Mounts>().mount(&request, &root)
