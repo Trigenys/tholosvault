@@ -34,7 +34,7 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | Premier lancement (écran 2) : trois étapes « Bienvenue », « Composant d’ouverture » (état détecté, « Installer (1 minute) » ouvre la page officielle de WinFsp ; fuse3 : marche à suivre ; « Relancer la détection » ; « Bon à savoir pour les joueurs »), « C’est prêt » (« Créer ma première archive », « Aller à Mes archives ») ; proposé tant que l'accueil n'a pas été terminé et que la bibliothèque est vide | fait (`src/screens/Onboarding.tsx`) |
 | Détection du composant d'ouverture (écrans 2 et 8 : pilote de montage) | fait (`mount_driver_status`) ; affichée sur les écrans 1, 2, 7 et 8 |
 | Nouvelle archive : progression par étape et « Arrêter » (écran 3) : étapes annoncées par le cœur (lecture et compression avec pourcentage, rangement des fichiers, réserve de secours, finalisation), temps restant estimé d'après le débit observé, « Arrêter » (rien n'est créé ni remplacé) | fait (`src/screens/NewArchive.tsx`, `archive_create` avec `onEvent`, `archive_create_cancel`) |
-| Réglages et aide (écran 8) : composant d'ouverture (« Vérifier »), statistiques anonymes (désactivées par défaut), version ; fichier de diagnostic (« Créer le fichier », « Voir le contenu » avant envoi) ; historique du jour en phrases simples ; « Réglages » et « Aide et support » mènent à cet écran | fait (`src/screens/Settings.tsx`) ; performances, lettre proposée, mises à jour : à faire côté Rust d'abord |
+| Réglages et aide (écran 8) : composant d'ouverture (« Vérifier »), statistiques anonymes (désactivées par défaut), version ; fichier de diagnostic (« Créer le fichier », « Voir le contenu » avant envoi) ; historique du jour en phrases simples ; « Réglages » et « Aide et support » mènent à cet écran | fait (`src/screens/Settings.tsx`) ; performances, lettre proposée, mises à jour : commandes Rust faites (`settings_update`), contrôles de l'écran à brancher |
 
 ## Commandes Tauri
 
@@ -107,7 +107,14 @@ Réglages (`src/settings.rs`, écran 8) — `settings_get()`, `settings_update(s
 proposé par « Nouvelle archive »), `default_reserve_percent` (3, 5 ou 10), `mount_dir` (dossier des
 lecteurs hors Windows ; `null` : `lecteurs/` du cache de l'app ; utilisé par `archive_mount`),
 `usage_statistics` (faux par défaut ; aucune statistique n'est collectée ni envoyée dans cette
-version, le réglage enregistre le choix). Fichier `settings.json` (schéma
+version, le réglage enregistre le choix), `preferred_drive_letter` (« Lettre proposée », Windows :
+`null` = « La première libre », sinon `E:` à `Z:`, enregistrée sous la forme `E:` ; essayée en premier
+par `archive_mount` quand aucun emplacement n'est demandé et qu'elle est libre, sinon ordre
+automatique à partir de `T:`), `speed` (« Vitesse » : `auto` = tous les cœurs sauf un, `economy` = la
+moitié, `fastest` = tous ; appliqué par `archive_create` au calcul de la réserve de secours, pool rayon
+dédié ; réglages illisibles = `auto`), `check_updates_at_startup` (vrai par défaut comme dans la
+maquette ; aucune recherche n'est faite dans cette version, binaires publiés sur GitHub Releases : le
+réglage enregistre le choix). Fichier `settings.json` (schéma
 `tholos-desktop-settings/1`, écriture atomique, clé absente = valeur par défaut). Une valeur invalide
 est refusée avec un message et rien n'est écrit ; un fichier illisible est signalé (« Rétablir les
 réglages par défaut »), jamais écrasé par une lecture.

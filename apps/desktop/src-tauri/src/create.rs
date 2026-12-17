@@ -22,7 +22,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 use tauri::ipc::{Channel, JavaScriptChannelId};
-use tauri::State;
+use tauri::{Manager, State};
 use vault_core::writer::{pack_dir_progress, PackEvent, PackStep};
 use vault_core::{scan_dir, ContentProfile, PackSummary};
 
@@ -263,17 +263,21 @@ pub async fn archive_create<R: tauri::Runtime>(
     request: CreateRequest,
     on_event: Option<JavaScriptChannelId>,
 ) -> Result<Option<CreatedArchive>, String> {
+    let speed = crate::settings::current_speed(webview.app_handle());
     let channel: Option<Channel<CreateEvent>> = on_event.map(|id| id.channel_on(webview));
     let flag = creations.start(&request.dest)?;
     let req = request.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        // Un canal fermé (fenêtre rechargée) n'arrête pas la création.
-        let mut emit = |e: CreateEvent| {
-            if let Some(c) = &channel {
-                let _ = c.send(e);
-            }
-        };
-        run_create(&req, &flag, &mut emit)
+        // Réglage « Vitesse » : nombre de fils du calcul de la réserve de secours.
+        speed.run(move || {
+            // Un canal fermé (fenêtre rechargée) n'arrête pas la création.
+            let mut emit = |e: CreateEvent| {
+                if let Some(c) = &channel {
+                    let _ = c.send(e);
+                }
+            };
+            run_create(&req, &flag, &mut emit)
+        })
     })
     .await
     .map_err(|e| format!("la création de l'archive a été interrompue : {e}."));
