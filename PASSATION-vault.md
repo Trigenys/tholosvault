@@ -1016,3 +1016,43 @@
 - Prochain livrable conseillé : commande Tauri `archive_extract` (sélective, en flux, idempotente,
   progression et annulation, adaptateur de `vault-core` comme `tholos extract`) puis bouton
   « Extraire… » des écrans 4 et 2 ; côté release, rien avant la fusion de la chaîne par le mainteneur.
+
+## 2026-12-17 14:21 — Routine quotidienne : desktop (commande « Extraire… », bouton de l'écran 4, réglages de l'écran 8)
+
+- Base : `main` a43dae1 (inchangé). PR ouvertes au départ : #119 à #147 (routines du 2026-12-10 au
+  2026-12-16), #36 (release 0.1.0), R&D (#83, #86, #89, #90, #103, #108, #118). Aucune n'a été touchée.
+  Maquette `Statut : validée` sur `main` ; planches Detail et Parametres de la maquette interactive relues.
+- Chaîne de release complète (#32, #119, #124, #128) : trois PR desktop, toutes partant de #146 :
+  - #148 https://github.com/Trigenys/tholosvault/pull/148 — `feat/desktop-extraire` : commandes
+    `archive_extract(path, dest, selection, onEvent)` / `archive_extract_cancel(path)` (en flux,
+    `.tholos-part` renommé une fois complet, fichiers à jour non réécrits, fichier abîmé isolé, arrêt
+    après chaque morceau), événements `ExtractEvent`, bilan `ExtractReport`, historique `extracted` /
+    `extract_cancelled` ; 7 tests sur archives réelles. Base #146.
+  - #149 https://github.com/Trigenys/tholosvault/pull/149 — `feat/desktop-bouton-extraire` : « Extraire… »
+    actif sur l'écran 4 (sélecteur de dossier, dossier affiché extrait, barre et « Arrêter » repris de
+    l'écran 3, bilan, accès au contrôle) ; 6 tests front. Empilée sur #148. Écarts justifiés dans la PR
+    (pas d'écran d'extraction dans la maquette).
+  - #150 https://github.com/Trigenys/tholosvault/pull/150 — `feat/desktop-reglages-performances` :
+    `preferred_drive_letter` (appliquée par `archive_mount` sous Windows), `speed` (pool rayon de
+    `archive_create`), `check_updates_at_startup` (choix enregistré) ; 3 tests nouveaux. Base #146,
+    indépendante de #148 / #149.
+- Ordre de fusion : … → #146 → #148 → #149 ; #150 après #146 (fusion d'essai des trois sans conflit).
+- Preuves : dépendances Tauri (webkit2gtk, gtk3, fuse3) installées. Fusion d'essai #148 + #149 + #150 :
+  fmt OK, clippy `-D warnings` 0, 316 tests Rust verts, 7 ignorés (306 au départ) ; front : 69 tests
+  verts (63 au départ), build OK. Bench : non concerné, aucun seuil touché.
+- Non vérifié : parcours « Extraire… » dans l'app réelle (sélecteur de dossier natif non pilotable sans
+  bureau) — à faire par le mainteneur ; choix de lettre exercé seulement sous Windows.
+- Quasi-incidents (à consigner dans `lessons-learned.md` quand #83 et #89 l'auront libéré) : identité
+  git de l'environnement toujours celle de l'outil, commits faits avec `Routine tholosvault` ; pied de
+  page d'attribution réinjecté dans les corps de #148, #149, #150 et de cette PR malgré la mise à jour
+  (I-011) : à retirer à la main dans l'interface GitHub.
+- Release : étapes 1 à 4 livrées (#32, #119, #124, #128), non éprouvées. À faire par le mainteneur :
+  fusionner #119 → #124 → #128, puis relire et fusionner #36 (crée `v0.1.0`). Aucun tag créé.
+- Desktop : commandes Rust du cadrage toutes faites, plus `archive_extract` ; écrans 1 à 8 faits,
+  « Extraire… » de l'écran 4 fait. Restent : contrôles « Lettre proposée », « Vitesse », « Chercher les
+  mises à jour » de l'écran 8 à brancher sur #150 ; « Extraire » comme repli sur l'écran 2 (macOS, sans
+  composant d'ouverture) ; factoriser l'extraction de fichier (CLI et desktop) dans `vault-core` quand
+  `lib.rs` sera libéré ; tests montés et fuse3 dans le job CI desktop (`ci.yml` encore modifié par #89
+  et #103) ; icônes définitives.
+- Prochain livrable conseillé : branchement des trois réglages sur l'écran 8 (après #150), puis repli
+  « Extraire » de l'écran 2 ; côté release, rien avant la fusion de la chaîne par le mainteneur.
