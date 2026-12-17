@@ -220,6 +220,64 @@ export function archiveCheckCancel(path: string): Promise<boolean> {
   return invoke<boolean>("archive_check_cancel", { path });
 }
 
+/** Fichier non extrait (`extract::ExtractFailure`). */
+export interface ExtractFailure {
+  path: string;
+  reason: string;
+}
+
+/** Bilan d'une extraction (`extract::ExtractReport`). */
+export interface ExtractReport {
+  dest: string;
+  files_total: number;
+  extracted: number;
+  up_to_date: number;
+  failed: ExtractFailure[];
+  bytes_written: number;
+  elapsed_ms: number;
+  ok: boolean;
+  message: string;
+}
+
+/** Événement de progression d'une extraction (`extract::ExtractEvent`). */
+export type ExtractEvent =
+  | { event: "started"; files_total: number; bytes_total: number }
+  | {
+      event: "progress";
+      files_done: number;
+      files_total: number;
+      bytes_done: number;
+      bytes_total: number;
+      current: string;
+    }
+  | { event: "finished"; report: ExtractReport }
+  | { event: "cancelled"; files_done: number; bytes_done: number };
+
+/**
+ * Extrait tout ou partie d'une archive dans `dest` ; `selection` vide : toute l'archive.
+ * `null` si la personne a arrêté l'extraction.
+ */
+export function archiveExtract(
+  path: string,
+  dest: string,
+  selection: string[],
+  onEvent: (event: ExtractEvent) => void,
+): Promise<ExtractReport | null> {
+  const channel = new Channel<ExtractEvent>(onEvent);
+  return invoke<ExtractReport | null>("archive_extract", { path, dest, selection, onEvent: channel });
+}
+
+/** Demande l'arrêt de l'extraction en cours ; faux si aucune ne tourne. */
+export function archiveExtractCancel(path: string): Promise<boolean> {
+  return invoke<boolean>("archive_extract_cancel", { path });
+}
+
+/** Sélecteur de dossier système pour « Extraire… » ; `null` si la personne annule. */
+export async function pickExtractFolder(): Promise<string | null> {
+  const selected = await open({ multiple: false, directory: true, title: "Choisir où extraire les fichiers" });
+  return typeof selected === "string" ? selected : null;
+}
+
 /** Demande de réparation (`repair::RepairRequest`). */
 export interface RepairRequest {
   path: string;
@@ -345,7 +403,15 @@ export function settingsUpdate(settings: Settings): Promise<Settings> {
 }
 
 /** Nature d'une entrée d'historique (`history::HistoryKind`). */
-export type HistoryKind = "created" | "create_cancelled" | "checked" | "repaired" | "opened" | "closed";
+export type HistoryKind =
+  | "created"
+  | "create_cancelled"
+  | "checked"
+  | "repaired"
+  | "extracted"
+  | "extract_cancelled"
+  | "opened"
+  | "closed";
 
 /** Une ligne de l'historique (`history::HistoryEntry`). */
 export interface HistoryEntry {

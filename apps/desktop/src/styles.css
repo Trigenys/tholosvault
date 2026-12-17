@@ -1227,3 +1227,16 @@ button.quiet {
   border-color: transparent;
   color: var(--soft);
 }
+
+/* Écran 4 « Contenu d'une archive » : « Extraire… » (barre et bilan, mêmes éléments que l'écran 3). */
+.extract-current {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.extract-failed {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

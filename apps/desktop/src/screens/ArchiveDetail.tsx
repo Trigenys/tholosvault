@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  archiveExtract,
+  archiveExtractCancel,
   archiveOverview,
   errorMessage,
   libraryList,
   listEntries,
+  pickExtractFolder,
   type ArchiveOverview,
   type EntryRow,
+  type ExtractEvent,
+  type ExtractReport,
   type LibraryItem,
 } from "../lib/api";
 import { formatBytes, formatReserve, formatSaved } from "../lib/format";
@@ -21,7 +26,21 @@ interface Props {
   onMount: (path: string) => void;
 }
 
-const SOON = "Arrive dans une prochaine version de l'application.";
+/** Avancement d'une extraction, recomposé depuis les événements. */
+interface ExtractProgress {
+  filesDone: number;
+  filesTotal: number;
+  bytesDone: number;
+  bytesTotal: number;
+  current: string;
+}
+
+/** Issue de la dernière extraction, affichée sous l'en-tête. */
+type ExtractOutcome = { kind: "done"; report: ExtractReport } | { kind: "stopped" } | { kind: "error"; message: string };
+
+function percentOf(p: ExtractProgress): number {
+  return p.bytesTotal > 0 ? Math.min(100, Math.floor((p.bytesDone / p.bytesTotal) * 100)) : 100;
+}
 
 /** Écran « Contenu d'une archive » (maquette, écran 4). */
 export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props) {
@@ -32,10 +51,16 @@ export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props)
   const [folder, setFolder] = useState<string[]>([]);
   // État et dernier contrôle rangés dans la bibliothèque ; `null` : archive hors bibliothèque.
   const [item, setItem] = useState<LibraryItem | null>(null);
+  // Extraction : `extracting` vrai du choix du dossier à la fin ; `progress` dès le premier événement.
+  const [extracting, setExtracting] = useState(false);
+  const [progress, setProgress] = useState<ExtractProgress | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [outcome, setOutcome] = useState<ExtractOutcome | null>(null);
 
   useEffect(() => {
     let alive = true;
     setFolder([]);
+    setOutcome(null);
     Promise.all([archiveOverview(path), listEntries(path)])
       .then(([o, e]) => {
         if (!alive) return;
@@ -63,6 +88,48 @@ export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props)
   const name = path.split(/[\\/]/).pop() ?? path;
   const pill = item && item.status !== "unreadable" ? statusPill(item.status) : null;
   const lastCheck = lastCheckText(item ?? { last_check: null, stale: false });
+  // « Extraire… » recopie le dossier affiché : toute l'archive depuis la racine.
+  const extractTarget = folder.length > 0 ? folder[folder.length - 1] : name;
+
+  async function extract() {
+    const dest = await pickExtractFolder().catch((e) => {
+      setOutcome({ kind: "error", message: errorMessage(e) });
+      return null;
+    });
+    if (!dest) return;
+    setExtracting(true);
+    setStopping(false);
+    setProgress(null);
+    setOutcome(null);
+    const onEvent = (e: ExtractEvent) => {
+      if (e.event === "started") {
+        setProgress({ filesDone: 0, filesTotal: e.files_total, bytesDone: 0, bytesTotal: e.bytes_total, current: "" });
+      } else if (e.event === "progress") {
+        setProgress({
+          filesDone: e.files_done,
+          filesTotal: e.files_total,
+          bytesDone: e.bytes_done,
+          bytesTotal: e.bytes_total,
+          current: e.current,
+        });
+      }
+    };
+    try {
+      const selection = folder.length > 0 ? [folder.join("/")] : [];
+      const report = await archiveExtract(path, dest, selection, onEvent);
+      setOutcome(report ? { kind: "done", report } : { kind: "stopped" });
+    } catch (e) {
+      setOutcome({ kind: "error", message: errorMessage(e) });
+    } finally {
+      setExtracting(false);
+      setProgress(null);
+    }
+  }
+
+  function stopExtract() {
+    setStopping(true);
+    archiveExtractCancel(path).catch(() => setStopping(false));
+  }
 
   return (
     <section className="screen">
@@ -82,7 +149,12 @@ export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props)
         <button type="button" onClick={() => onCheck(path)} disabled={error !== null}>
           Contrôler
         </button>
-        <button type="button" disabled title={SOON}>
+        <button
+          type="button"
+          onClick={extract}
+          disabled={error !== null || entries === null || entries.length === 0 || extracting}
+          title={`Recopier « ${extractTarget} » dans un dossier de votre choix`}
+        >
           Extraire…
         </button>
         <button type="button" className="primary" onClick={() => onMount(path)} disabled={error !== null}>
@@ -93,6 +165,67 @@ export default function ArchiveDetail({ path, onBack, onCheck, onMount }: Props)
       {error && (
         <p role="alert" className="banner">
           {error}
+        </p>
+      )}
+
+      {extracting && (
+        <section className="create-progress" aria-label="Extraction en cours">
+          <div className="create-progress-head">
+            <strong className="grow">Extraction de « {extractTarget} » en cours</strong>
+            {progress && (
+              <span className="muted">
+                {progress.filesDone} fichier{progress.filesDone > 1 ? "s" : ""} sur {progress.filesTotal} ·{" "}
+                {formatBytes(progress.bytesDone)} sur {formatBytes(progress.bytesTotal)}
+              </span>
+            )}
+            <button type="button" disabled={stopping} onClick={stopExtract}>
+              {stopping ? "Arrêt demandé…" : "Arrêter"}
+            </button>
+          </div>
+          <span
+            className="stage-bar"
+            role="progressbar"
+            aria-label="Extraction"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progress ? percentOf(progress) : undefined}
+            style={{ ["--fill" as string]: `${progress ? percentOf(progress) : 0}%` }}
+          />
+          {progress?.current && <span className="muted mono extract-current">{progress.current}</span>}
+        </section>
+      )}
+
+      {outcome?.kind === "done" && outcome.report.ok && (
+        <p role="status" className="notice ok">
+          {outcome.report.message} Dossier : <span className="mono">{outcome.report.dest}</span>
+        </p>
+      )}
+      {outcome?.kind === "done" && !outcome.report.ok && (
+        <div role="alert" className="notice bad stacked">
+          <span>{outcome.report.message}</span>
+          <ul className="extract-failed">
+            {outcome.report.failed.map((f) => (
+              <li key={f.path}>
+                <span className="mono">{f.path}</span> : {f.reason}
+              </li>
+            ))}
+          </ul>
+          <div>
+            <button type="button" onClick={() => onCheck(path)}>
+              Contrôler l'archive
+            </button>
+          </div>
+        </div>
+      )}
+      {outcome?.kind === "stopped" && (
+        <p role="status" className="notice">
+          Extraction arrêtée : les fichiers déjà terminés sont complets, aucun fichier partiel n'a été laissé.
+          Relancez « Extraire… » vers le même dossier pour finir.
+        </p>
+      )}
+      {outcome?.kind === "error" && (
+        <p role="alert" className="banner">
+          {outcome.message}
         </p>
       )}
 
