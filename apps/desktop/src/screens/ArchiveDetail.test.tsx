@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { Channel } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { describe, expect, it, vi } from "vitest";
-import type { LibraryItem } from "../lib/api";
+import type { ExtractEvent, ExtractReport, LibraryItem } from "../lib/api";
 import { entries, overview, readable } from "../test/fixtures";
 import ArchiveDetail from "./ArchiveDetail";
 
@@ -39,7 +40,7 @@ describe("Contenu d'une archive", () => {
     // Maquette : état et dernier contrôle rangés par le cœur.
     expect(await screen.findByText("En bon état")).toBeInTheDocument();
     expect(screen.getByText("Hier · tout va bien")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Extraire…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Extraire…" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Ouvrir comme lecteur" }));
     expect(onMount).toHaveBeenCalledWith("/archives/jeux.vault");
     fireEvent.click(screen.getByRole("button", { name: "Contrôler" }));
@@ -114,5 +115,158 @@ describe("Contenu d'une archive", () => {
     expect(await screen.findByText("Pas encore contrôlée")).toBeInTheDocument();
     expect(screen.queryByText(/En bon état|À réparer|À contrôler/)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+interface PendingExtract {
+  dest: string;
+  selection: string[];
+  emit: (e: ExtractEvent) => void;
+  resolve: (r: ExtractReport | null) => void;
+}
+
+function setupExtract(folderPicked: string | null = "/home/ana/sortie") {
+  const runs: PendingExtract[] = [];
+  const cancels: string[] = [];
+  mockIPC((cmd, args) => {
+    const a = args as { path: string; dest: string; selection: string[]; onEvent: Channel<ExtractEvent> };
+    if (cmd === "library_list") return [readable];
+    if (cmd === "archive_overview") return overview;
+    if (cmd === "list_entries") return entries;
+    if (cmd === "plugin:dialog|open") return folderPicked;
+    if (cmd === "archive_extract_cancel") {
+      cancels.push(a.path);
+      return true;
+    }
+    if (cmd === "archive_extract") {
+      expect(a.path).toBe("/archives/jeux.vault");
+      return new Promise((resolve) => {
+        runs.push({ dest: a.dest, selection: a.selection, emit: (e) => a.onEvent.onmessage(e), resolve });
+      });
+    }
+    throw new Error(`commande inattendue : ${cmd}`);
+  });
+  const onCheck = vi.fn();
+  render(<ArchiveDetail path="/archives/jeux.vault" onBack={() => {}} onCheck={onCheck} onMount={() => {}} />);
+  return { runs, cancels, onCheck };
+}
+
+const okReport: ExtractReport = {
+  dest: "/home/ana/sortie",
+  files_total: 3,
+  extracted: 2,
+  up_to_date: 1,
+  failed: [],
+  bytes_written: 300_020,
+  elapsed_ms: 40,
+  ok: true,
+  message: "2 fichiers extraits (300 ko), 1 fichier déjà à jour.",
+};
+
+describe("Extraire…", () => {
+  it("demande le dossier, montre la progression puis le bilan", async () => {
+    const { runs } = setupExtract();
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: "Extraire…" }));
+    await vi.waitFor(() => expect(runs.length).toBe(1));
+    expect(runs[0].dest).toBe("/home/ana/sortie");
+    expect(runs[0].selection).toEqual([]);
+    expect(screen.getByRole("button", { name: "Extraire…" })).toBeDisabled();
+
+    act(() => {
+      runs[0].emit({ event: "started", files_total: 3, bytes_total: 600_020 });
+      runs[0].emit({
+        event: "progress",
+        files_done: 1,
+        files_total: 3,
+        bytes_done: 300_010,
+        bytes_total: 600_020,
+        current: "saves/copie.bin",
+      });
+    });
+    const panel = screen.getByRole("region", { name: "Extraction en cours" });
+    expect(panel).toHaveTextContent("Extraction de « jeux.vault » en cours");
+    expect(panel).toHaveTextContent("1 fichier sur 3");
+    expect(within(panel).getByRole("progressbar", { name: "Extraction" })).toHaveAttribute("aria-valuenow", "50");
+    expect(panel).toHaveTextContent("saves/copie.bin");
+
+    await act(async () => runs[0].resolve(okReport));
+    expect(screen.queryByRole("region", { name: "Extraction en cours" })).not.toBeInTheDocument();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("2 fichiers extraits (300 ko), 1 fichier déjà à jour.");
+    expect(status).toHaveTextContent("/home/ana/sortie");
+    expect(screen.getByRole("button", { name: "Extraire…" })).toBeEnabled();
+  });
+
+  it("extrait seulement le dossier affiché", async () => {
+    const { runs } = setupExtract();
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: "Dossier saves" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dossier slot1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Extraire…" }));
+    await vi.waitFor(() => expect(runs.length).toBe(1));
+    expect(runs[0].selection).toEqual(["saves/slot1"]);
+    expect(screen.getByRole("region", { name: "Extraction en cours" })).toHaveTextContent(
+      "Extraction de « slot1 » en cours",
+    );
+  });
+
+  it("ne lance rien si la personne ferme le sélecteur", async () => {
+    const { runs } = setupExtract(null);
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: "Extraire…" }));
+    await act(async () => {});
+    expect(runs.length).toBe(0);
+    expect(screen.queryByRole("region", { name: "Extraction en cours" })).not.toBeInTheDocument();
+  });
+
+  it("« Arrêter » demande l'arrêt puis rassure sur les fichiers déjà en place", async () => {
+    const { runs, cancels } = setupExtract();
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: "Extraire…" }));
+    await vi.waitFor(() => expect(runs.length).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "Arrêter" }));
+    await vi.waitFor(() => expect(cancels).toEqual(["/archives/jeux.vault"]));
+    expect(screen.getByRole("button", { name: "Arrêt demandé…" })).toBeDisabled();
+    await act(async () => runs[0].resolve(null));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Extraction arrêtée : les fichiers déjà terminés sont complets",
+    );
+  });
+
+  it("fichier abîmé : liste les fichiers non extraits et mène au contrôle", async () => {
+    const { runs, onCheck } = setupExtract();
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: "Extraire…" }));
+    await vi.waitFor(() => expect(runs.length).toBe(1));
+    await act(async () =>
+      runs[0].resolve({
+        ...okReport,
+        extracted: 1,
+        failed: [{ path: "saves/slot1/data.bin", reason: "une partie de ce fichier est abîmée dans l'archive" }],
+        ok: false,
+        message: "1 fichier extrait (20 octets), 1 fichier déjà à jour. 1 fichier non extrait : lancez « Contrôler » puis « Réparer ».",
+      }),
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("1 fichier non extrait");
+    expect(alert).toHaveTextContent("saves/slot1/data.bin : une partie de ce fichier est abîmée");
+    fireEvent.click(within(alert).getByRole("button", { name: "Contrôler l'archive" }));
+    expect(onCheck).toHaveBeenCalledWith("/archives/jeux.vault");
+  });
+
+  it("refus du cœur : message actionnable", async () => {
+    mockIPC((cmd) => {
+      if (cmd === "library_list") return [readable];
+      if (cmd === "archive_overview") return overview;
+      if (cmd === "list_entries") return entries;
+      if (cmd === "plugin:dialog|open") return "/home/ana/un-fichier";
+      if (cmd === "archive_extract") throw "« /home/ana/un-fichier » est un fichier : choisissez un dossier où extraire.";
+      throw new Error(`commande inattendue : ${cmd}`);
+    });
+    render(<ArchiveDetail path="/archives/jeux.vault" onBack={() => {}} onCheck={() => {}} onMount={() => {}} />);
+    await screen.findByRole("table");
+    fireEvent.click(screen.getByRole("button", { name: "Extraire…" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("choisissez un dossier où extraire");
   });
 });
