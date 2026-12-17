@@ -47,9 +47,11 @@ Base : `create-tauri-app` 4.7.5, modèle `react-ts`, gestionnaire `pnpm`. Icône
 | `folder_stats(path)` | Fichiers et taille d'un dossier avant archivage | `scan_dir` |
 | `archive_create(request, onEvent?)` | Crée une archive (profil de contenu, réserve de secours), refuse d'écraser sans `replace`, puis l'ajoute à la bibliothèque ; hors du fil de l'UI ; si `onEvent` (`Channel`) est fourni, événements `started` (étapes prévues), `progress` (≤ 200, fichiers et octets lus), `step` (`tables`, `reserve`, `finishing`), `finished`, `cancelled` ; renvoie `null` si annulée (rien créé ni remplacé) | `ContentProfile::pack_options`, `writer::pack_dir_progress` |
 | `archive_create_cancel(dest)` | Demande l'arrêt de la création vers `dest` (vrai s'il y en avait une) ; le calcul de la réserve de secours, une fois commencé, va à son terme avant l'arrêt | — |
-| `history_list(limit?)` / `history_clear()` | Historique en phrases simples (écran 8) : création, création annulée, contrôle, réparation, ouverture comme un lecteur, fermeture ; le plus récent d'abord, 500 entrées au plus, `history.json` ; sans contenu, racine ni empreinte. Un échec d'écriture de l'historique n'échoue jamais l'action | — |
+| `history_list(limit?)` / `history_clear()` | Historique en phrases simples (écran 8) : création, création annulée, contrôle, réparation, extraction, extraction arrêtée, ouverture comme un lecteur, fermeture ; le plus récent d'abord, 500 entrées au plus, `history.json` ; sans contenu, racine ni empreinte. Un échec d'écriture de l'historique n'échoue jamais l'action | — |
 | `archive_check(path, mode, onEvent)` | Contrôle rapide (`"quick"` : tables, CRC des shards, 64 morceaux) ou complet (`"full"`), hors du fil de l'UI ; événements sur un `Channel` ; renvoie le bilan ou `null` si annulé | `Archive::verify_quick_with`, `verify_with`, `files_using_chunks` |
 | `archive_check_cancel(path)` | Demande l'arrêt du contrôle en cours (vrai s'il y en avait un) | — |
+| `archive_extract(path, dest, selection, onEvent)` | « Extraire… » (écran 4) : recopie toute l'archive (`selection` vide) ou les fichiers et dossiers choisis (chemins de `list_entries`, dossier sans barre initiale) dans `dest` (dossier complet, créé s'il manque) ; en flux, idempotent, jamais de fichier tronqué ; événements sur un `Channel` ; renvoie le bilan ou `null` si arrêtée | `Archive::select`, `read_chunk`, `merkle::file_content_matches`, `path::components` |
+| `archive_extract_cancel(path)` | Demande l'arrêt de l'extraction en cours (vrai s'il y en avait une) ; vérifié après chaque morceau | — |
 | `archive_repair(request)` | Répare par la réserve de secours locale, copie de sécurité préalable sur demande, bilan réparés / non récupérables | `Archive::verify`, `scan_file`, `repair_file` |
 | `mount_driver_status()` | Détecte le composant d'ouverture (fuse3, WinFsp ; macOS non pris en charge), sans effet de bord | `vault_mount::probe` |
 | `driver_open_install_page()` | Ouvre la page d'installation officielle du composant d'ouverture dans le navigateur (WinFsp : `https://winfsp.dev/rel/`) et renvoie son adresse ; sinon la marche à suivre (fuse3 par le gestionnaire de paquets, composant déjà installé, macOS). Seule une adresse connue du module `driver` peut être ouverte | `vault_mount::probe`, `tauri-plugin-opener` (`open_url`) |
@@ -79,6 +81,26 @@ abîmée ou sans réserve donne `unrepairable` sans aucune écriture ni copie ; 
 que si le fichier est introuvable, illisible ou si l'écriture échoue. Non annulable : le cœur écrit une
 copie temporaire puis la renomme. Coût : un contrôle complet avant, la réparation (qui relit
 l'archive) et son contrôle après. Source « autre copie » de la maquette : V1.
+
+Extraction (`src/extract.rs`) — même comportement que `tholos extract` : chaque fichier est écrit
+morceau par morceau (mémoire bornée par un morceau, chaque morceau vérifié par son empreinte) dans
+`<nom>.tholos-part`, renommé seulement une fois complet. Un fichier déjà présent, de même taille et
+dont chaque morceau a l'empreinte attendue, n'est pas réécrit : relancer ne refait que ce qui manque
+ou diffère. Événements `ExtractEvent`, champ `event` :
+
+| `event` | Champs | Usage |
+|---|---|---|
+| `started` | `files_total`, `bytes_total` | dimensionner la barre |
+| `progress` | `files_done`, `files_total`, `bytes_done`, `bytes_total`, `current` (chemin d'archive) | barre et fichier en cours (au plus 200 par extraction, plus le dernier) ; `bytes_done` compte aussi les fichiers déjà à jour |
+| `finished` | `report` (`ExtractReport`) | bilan |
+| `cancelled` | `files_done`, `bytes_done` | arrêt : fichiers terminés en place, aucun fichier partiel |
+
+`ExtractReport` : `dest`, `files_total`, `extracted`, `up_to_date`, `failed` (`[{path, reason}]` :
+partie abîmée, écriture refusée…), `bytes_written`, `elapsed_ms`, `ok`, `message` (phrase prête à
+afficher ; en cas d'échec, renvoi vers « Contrôler » puis « Réparer »). Un fichier abîmé n'arrête pas
+les autres et ne laisse aucune copie tronquée. Refus avant toute écriture : archive introuvable ou
+illisible, destination relative ou qui est un fichier, sélection absente de l'archive ou qui sortirait
+du dossier. Les chemins d'archive passent par `vault_core::path::components`.
 
 Composant d'ouverture (`src/driver.rs`) — `mount_driver_status()` renvoie toujours un `DriverStatus`
 (jamais d'erreur) : `state` (`ready`, `missing`, `unsupported`), `os`, `driver` (`fuse3`, `WinFsp`,

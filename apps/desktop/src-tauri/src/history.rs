@@ -1,6 +1,6 @@
 //! Historique en phrases simples (écran 8 de la maquette, « Réglages et
 //! aide ») : ce que l'app a fait sur les archives (création, contrôle,
-//! réparation, ouverture comme un lecteur, fermeture), du plus récent au plus
+//! réparation, extraction, ouverture comme un lecteur, fermeture), du plus récent au plus
 //! ancien, dans le vocabulaire de l'interface.
 //!
 //! Persisté dans `history.json` (dossier de données de l'app), borné à
@@ -37,6 +37,8 @@ pub enum HistoryKind {
     CreateCancelled,
     Checked,
     Repaired,
+    Extracted,
+    ExtractCancelled,
     Opened,
     Closed,
 }

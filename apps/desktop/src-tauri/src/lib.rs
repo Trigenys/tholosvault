@@ -9,6 +9,7 @@ pub mod commands;
 pub mod create;
 pub mod diagnostics;
 pub mod driver;
+pub mod extract;
 pub mod first_run;
 pub mod history;
 pub mod library;
@@ -22,6 +23,7 @@ use tauri::Manager;
 
 pub use check::Checks;
 pub use create::Creations;
+pub use extract::Extractions;
 pub use history::History;
 pub use library::Library;
 pub use mount::Mounts;
@@ -38,7 +40,7 @@ pub const SETTINGS_FILE: &str = "settings.json";
 
 /// Enregistre plugins et commandes ; partagé par `run` et les tests (IPC simulé).
 /// Les états `Library` et `SettingsStore` sont fournis par l'appelant ; `Checks` (contrôles en cours),
-/// `Creations` (créations en cours), `History` (historique, relié à son fichier par `run`) et
+/// `Creations` (créations en cours), `Extractions` (extractions en cours), `History` (historique, relié à son fichier par `run`) et
 /// `Mounts` (lecteurs ouverts, démontés au mieux à la fermeture de l'app) sont créés ici.
 pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder
@@ -51,6 +53,7 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
         )
         .manage(Checks::default())
         .manage(Creations::default())
+        .manage(Extractions::default())
         .manage(History::default())
         .manage(Mounts::default())
         .invoke_handler(tauri::generate_handler![
@@ -65,6 +68,8 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             create::archive_create_cancel,
             check::archive_check,
             check::archive_check_cancel,
+            extract::archive_extract,
+            extract::archive_extract_cancel,
             repair::archive_repair,
             driver::mount_driver_status,
             driver::driver_open_install_page,
