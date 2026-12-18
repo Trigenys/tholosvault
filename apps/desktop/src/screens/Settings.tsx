@@ -12,6 +12,7 @@ import {
   type HistoryEntry,
   type Settings as SettingsData,
   type Speed,
+  type UpdateCheck,
 } from "../lib/api";
 import { formatBytes } from "../lib/format";
 import { DRIVE_LETTERS } from "./Mount";
@@ -19,6 +20,9 @@ import { DRIVE_LETTERS } from "./Mount";
 interface Props {
   /** Version de l'app (`app_info`), affichée sous « Vie privée et mises à jour ». */
   version: string | null;
+  /** Recherche de mise à jour faite au démarrage (`null` : pas faite, ou réglage décoché). */
+  update?: UpdateCheck | null;
+  updateError?: string | null;
   /** État du composant d'ouverture, détecté par l'app. */
   driver: DriverStatus | null;
   driverError: string | null;
@@ -60,7 +64,15 @@ function driverLabel(driver: DriverStatus | null, error: string | null): string 
 }
 
 /** Écran « Réglages et aide » (maquette, écran 8). */
-export default function Settings({ version, driver, driverError, onCheckDriver, focusHelp }: Props) {
+/** Ligne de version de la maquette : « Version 0.1.0 · à jour ». */
+export function versionLine(version: string | null, update: UpdateCheck | null | undefined): string {
+  if (!version) return "Version inconnue";
+  if (update?.state === "up_to_date") return `Version ${version} · à jour`;
+  if (update?.state === "available") return `Version ${version} · version ${update.latest} disponible`;
+  return `Version ${version}`;
+}
+
+export default function Settings({ version, update, updateError, driver, driverError, onCheckDriver, focusHelp }: Props) {
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -244,7 +256,15 @@ export default function Settings({ version, driver, driverError, onCheckDriver, 
                 {settingsError}
               </p>
             )}
-            <span className="muted small">{version ? `Version ${version}` : "Version inconnue"}</span>
+            <span className="muted small" role="status" aria-label="Version de l'app">
+              {versionLine(version, update)}
+            </span>
+            {update?.state === "available" && (
+              <p className="soft small">
+                Téléchargez-la sur la page de la version : <span className="mono">{update.release_url}</span>
+              </p>
+            )}
+            {updateError && <p className="muted small">Mises à jour : {updateError}</p>}
           </section>
         </div>
 
