@@ -48,6 +48,10 @@ tempfile.workspace = true
 vault-core.workspace = true
 vault-mount.workspace = true
 tauri-plugin-opener = "2"
+# « Chercher les mises à jour » (GitHub Releases) : client HTTPS du workspace,
+# fournisseur cryptographique ring comme vault-fetch-http.
+reqwest.workspace = true
+rustls.workspace = true
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

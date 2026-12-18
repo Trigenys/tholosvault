@@ -5,8 +5,11 @@ import {
   firstRunComplete,
   firstRunStatus,
   mountDriverStatus,
+  settingsGet,
+  updatesCheck,
   type AppInfo,
   type DriverStatus,
+  type UpdateCheck,
 } from "./lib/api";
 import ArchiveDetail from "./screens/ArchiveDetail";
 import Check from "./screens/Check";
@@ -38,6 +41,8 @@ export default function App() {
   const [view, setView] = useState<View>({ name: "archives" });
   // Écran 2 : `null` tant que l'état de l'accueil n'est pas connu.
   const [welcome, setWelcome] = useState<boolean | null>(null);
+  const [update, setUpdate] = useState<UpdateCheck | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   useEffect(() => {
     appInfo()
@@ -47,6 +52,12 @@ export default function App() {
       .then((s) => setWelcome(!s.completed))
       // Sans réponse, l'accueil n'est pas imposé : Mes archives reste accessible.
       .catch(() => setWelcome(false));
+    // « Chercher les mises à jour au démarrage » (écran 8) : seulement si le réglage est coché.
+    // Un échec ne gêne rien : il est montré, discrètement, dans Réglages.
+    settingsGet()
+      .then((s) => (s.check_updates_at_startup ? updatesCheck() : null))
+      .then(setUpdate)
+      .catch((e) => setUpdateError(errorMessage(e)));
   }, []);
 
   const [driver, setDriver] = useState<DriverStatus | null>(null);
@@ -178,6 +189,8 @@ export default function App() {
         {(view.name === "settings" || view.name === "help") && (
           <Settings
             version={info?.app_version ?? null}
+            update={update}
+            updateError={updateError}
             driver={driver}
             driverError={driverError}
             onCheckDriver={detectDriver}

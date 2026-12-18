@@ -353,6 +353,24 @@ export function settingsUpdate(settings: Settings): Promise<Settings> {
   return invoke<Settings>("settings_update", { settings });
 }
 
+/** Résultat d'une recherche de mise à jour (`updates::UpdateState`). */
+export type UpdateState = "up_to_date" | "available" | "no_release";
+
+/** Réponse de `updates_check` (`updates::UpdateCheck`). */
+export interface UpdateCheck {
+  current: string;
+  /** Dernière version publiée sur GitHub Releases ; `null` si aucune. */
+  latest: string | null;
+  state: UpdateState;
+  /** Page de la release à ouvrir pour télécharger. */
+  release_url: string;
+}
+
+/** Cherche une version publiée plus récente (une requête anonyme vers GitHub). */
+export function updatesCheck(): Promise<UpdateCheck> {
+  return invoke<UpdateCheck>("updates_check");
+}
+
 /** Nature d'une entrée d'historique (`history::HistoryKind`). */
 export type HistoryKind = "created" | "create_cancelled" | "checked" | "repaired" | "opened" | "closed";
 

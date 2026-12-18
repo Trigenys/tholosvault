@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { describe, expect, it, vi } from "vitest";
 import type { DriverStatus, HistoryEntry, Settings as SettingsData } from "../lib/api";
-import Settings, { isSameDay } from "./Settings";
+import Settings, { isSameDay, versionLine } from "./Settings";
 
 // Libellés de référence : docs/produit/maquette-desktop.md (écran 8 et vocabulaire).
 const JARGON = /parité|racine|monter|journal|logs|paramètres|winfsp/i;
@@ -144,6 +144,51 @@ describe("Réglages et aide", () => {
       { ...defaults, preferred_drive_letter: "T:" },
       { ...defaults, preferred_drive_letter: null },
     ]);
+  });
+
+  it("ligne de version de la maquette selon la recherche de mise à jour", () => {
+    const page = "https://github.com/Trigenys/tholosvault/releases/tag/v0.2.0";
+    expect(versionLine("0.1.0", { current: "0.1.0", latest: "0.1.0", state: "up_to_date", release_url: page })).toBe(
+      "Version 0.1.0 · à jour",
+    );
+    expect(versionLine("0.1.0", { current: "0.1.0", latest: "0.2.0", state: "available", release_url: page })).toBe(
+      "Version 0.1.0 · version 0.2.0 disponible",
+    );
+    // Aucune version publiée, ou pas de recherche : la version seule, sans rien affirmer.
+    expect(versionLine("0.1.0", { current: "0.1.0", latest: null, state: "no_release", release_url: page })).toBe(
+      "Version 0.1.0",
+    );
+    expect(versionLine("0.1.0", null)).toBe("Version 0.1.0");
+    expect(versionLine(null, null)).toBe("Version inconnue");
+  });
+
+  it("version disponible : montre la page de téléchargement ; échec : le dit sans alarmer", () => {
+    mockIPC((cmd) => (cmd === "settings_get" ? defaults : []));
+    const page = "https://github.com/Trigenys/tholosvault/releases/tag/v0.2.0";
+    const { unmount } = render(
+      <Settings
+        version="0.1.0"
+        update={{ current: "0.1.0", latest: "0.2.0", state: "available", release_url: page }}
+        driver={ready}
+        driverError={null}
+        onCheckDriver={() => undefined}
+      />,
+    );
+    expect(screen.getByRole("status", { name: "Version de l'app" })).toHaveTextContent("version 0.2.0 disponible");
+    expect(screen.getByText(page)).toBeInTheDocument();
+    unmount();
+
+    render(
+      <Settings
+        version="0.1.0"
+        updateError="impossible de joindre GitHub pour chercher les mises à jour : vérifiez la connexion à Internet"
+        driver={ready}
+        driverError={null}
+        onCheckDriver={() => undefined}
+      />,
+    );
+    expect(screen.getByRole("status", { name: "Version de l'app" })).toHaveTextContent(/^Version 0\.1\.0$/);
+    expect(screen.getByText(/Mises à jour : impossible de joindre GitHub/)).not.toHaveAttribute("role", "alert");
   });
 
   it("affiche le refus du cœur si les réglages ne peuvent être enregistrés", async () => {

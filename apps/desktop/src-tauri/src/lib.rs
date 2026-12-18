@@ -17,6 +17,7 @@ pub mod repair;
 pub mod reveal;
 pub mod settings;
 mod store;
+pub mod updates;
 
 use tauri::Manager;
 
@@ -26,6 +27,7 @@ pub use history::History;
 pub use library::Library;
 pub use mount::Mounts;
 pub use settings::SettingsStore;
+pub use updates::UpdateSource;
 
 /// Nom du fichier de la bibliothèque dans le dossier de données de l'app.
 pub const LIBRARY_FILE: &str = "library.json";
@@ -81,6 +83,7 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
             diagnostics::diagnostics_export,
             history::history_list,
             history::history_clear,
+            updates::updates_check,
         ])
 }
 
@@ -97,6 +100,8 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             app.manage(Library::new(dir.join(LIBRARY_FILE)));
             app.manage(SettingsStore::new(dir.join(SETTINGS_FILE)));
+            // Dernière release publiée (GitHub) ; les tests fournissent un serveur local.
+            app.manage(UpdateSource::default());
             if let Err(e) = app.state::<History>().attach(dir.join(HISTORY_FILE)) {
                 eprintln!("tholosvault : {e}");
             }
