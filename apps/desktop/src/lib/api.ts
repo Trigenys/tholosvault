@@ -333,7 +333,16 @@ export interface Settings {
   mount_dir: string | null;
   /** Statistiques d'usage anonymes : désactivées par défaut. */
   usage_statistics: boolean;
+  /** « Lettre proposée » (Windows), `"E:"` à `"Z:"` ; `null` : la première libre. */
+  preferred_drive_letter: string | null;
+  /** « Vitesse » (section « Performances »). */
+  speed: Speed;
+  /** « Chercher les mises à jour au démarrage » : activé par défaut. */
+  check_updates_at_startup: boolean;
 }
+
+/** « Vitesse » (`settings::Speed`) : Automatique, Économiser l'ordinateur, Le plus vite possible. */
+export type Speed = "auto" | "economy" | "fastest";
 
 export function settingsGet(): Promise<Settings> {
   return invoke<Settings>("settings_get");

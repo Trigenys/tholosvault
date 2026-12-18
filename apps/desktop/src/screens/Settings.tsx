@@ -11,8 +11,10 @@ import {
   type DriverStatus,
   type HistoryEntry,
   type Settings as SettingsData,
+  type Speed,
 } from "../lib/api";
 import { formatBytes } from "../lib/format";
+import { DRIVE_LETTERS } from "./Mount";
 
 interface Props {
   /** Version de l'app (`app_info`), affichée sous « Vie privée et mises à jour ». */
@@ -25,6 +27,13 @@ interface Props {
   /** Arrivée par « Aide et support » : la section d'aide est mise en avant. */
   focusHelp?: boolean;
 }
+
+/** Choix « Vitesse » de la maquette (écran 8, section « Performances »). */
+const SPEEDS: { value: Speed; label: string }[] = [
+  { value: "auto", label: "Automatique" },
+  { value: "economy", label: "Économiser l’ordinateur" },
+  { value: "fastest", label: "Le plus vite possible" },
+];
 
 /** Nombre d'entrées lues pour composer l'historique du jour. */
 const HISTORY_LIMIT = 200;
@@ -78,11 +87,12 @@ export default function Settings({ version, driver, driverError, onCheckDriver, 
     if (focusHelp) helpRef.current?.scrollIntoView?.({ block: "start" });
   }, [focusHelp]);
 
-  const toggleStatistics = async (on: boolean) => {
+  /** Enregistre un changement ; l'écran montre ce que le cœur a réellement enregistré. */
+  const save = async (patch: Partial<SettingsData>) => {
     if (!settings) return;
     setSaving(true);
     try {
-      setSettings(await settingsUpdate({ ...settings, usage_statistics: on }));
+      setSettings(await settingsUpdate({ ...settings, ...patch }));
       setSettingsError(null);
     } catch (e) {
       setSettingsError(errorMessage(e));
@@ -163,6 +173,47 @@ export default function Settings({ version, driver, driverError, onCheckDriver, 
                 )}
               </p>
             )}
+            {/* Lettres de lecteur : Windows seulement (ailleurs, l'archive s'ouvre dans un dossier). */}
+            {driver?.os === "windows" && (
+              <div className="field-inline spread">
+                <label htmlFor="settings-letter">Lettre proposée</label>
+                <select
+                  id="settings-letter"
+                  value={settings?.preferred_drive_letter ?? ""}
+                  disabled={!settings || saving}
+                  onChange={(e) => save({ preferred_drive_letter: e.target.value || null })}
+                >
+                  <option value="">La première libre</option>
+                  {DRIVE_LETTERS.map((l) => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </section>
+
+          <section className="panel" aria-labelledby="settings-performance">
+            <h2 id="settings-performance">Performances</h2>
+            <div className="field-inline spread">
+              <label htmlFor="settings-speed">
+                <span className="label-main">Vitesse</span>
+                <span className="hint">L’app s’adapte à votre ordinateur.</span>
+              </label>
+              <select
+                id="settings-speed"
+                value={settings?.speed ?? "auto"}
+                disabled={!settings || saving}
+                onChange={(e) => save({ speed: e.target.value as Speed })}
+              >
+                {SPEEDS.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </section>
 
           <section className="panel" aria-labelledby="settings-privacy">
@@ -172,12 +223,21 @@ export default function Settings({ version, driver, driverError, onCheckDriver, 
                 type="checkbox"
                 checked={settings?.usage_statistics ?? false}
                 disabled={!settings || saving}
-                onChange={(e) => toggleStatistics(e.target.checked)}
+                onChange={(e) => save({ usage_statistics: e.target.checked })}
               />
               <span>
                 Aider à améliorer l'app en envoyant des statistiques anonymes
                 <span className="hint">Désactivé par défaut. Jamais vos noms de fichiers ni leur contenu.</span>
               </span>
+            </label>
+            <label className="check-line">
+              <input
+                type="checkbox"
+                checked={settings?.check_updates_at_startup ?? true}
+                disabled={!settings || saving}
+                onChange={(e) => save({ check_updates_at_startup: e.target.checked })}
+              />
+              <span>Chercher les mises à jour au démarrage</span>
             </label>
             {settingsError && (
               <p role="alert" className="error">

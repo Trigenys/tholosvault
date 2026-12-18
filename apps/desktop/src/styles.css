@@ -822,6 +822,18 @@ select:disabled {
   flex: 1 1 auto;
 }
 
+/* Écran 8 : libellé principal clair et aide discrète sous le libellé (« Vitesse »). */
+.field-inline label .label-main {
+  display: block;
+  color: var(--text);
+}
+
+.field-inline label .hint {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .check-line {
   display: flex;
   align-items: flex-start;
