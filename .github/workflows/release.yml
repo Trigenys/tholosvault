@@ -6,6 +6,9 @@
 # release et attache les archives à la release (Linux, Windows, macOS arm64).
 # Étape 4 : le job `desktop` construit les installeurs de l'app desktop (Tauri)
 # sur le même commit et les attache à la même release.
+# Répétition (`dry-run`) : construit binaires, installeurs, SHA256SUMS et notes
+# sur le commit lancé, en artefacts du run seulement (ni tag, ni release, ni
+# Release Please) : éprouve la chaîne avant de fusionner la PR de release.
 # Procédure : docs/engineering/releases.md.
 name: Release
 
@@ -19,6 +22,11 @@ on:
         required: false
         type: string
         default: ""
+      dry-run:
+        description: "Répétition : construire binaires, installeurs et SHA256SUMS sur ce commit, en artefacts du run, sans rien publier."
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +37,8 @@ concurrency:
 
 jobs:
   release:
+    # En répétition, Release Please ne tourne pas : aucune PR ni release touchée.
+    if: ${{ !inputs.dry-run }}
     permissions:
       contents: write
       issues: write
@@ -39,16 +49,29 @@ jobs:
       config-file: release-please-config.json
       manifest-file: .release-please-manifest.json
 
-  # Cible de la release : sorties de Release Please, ou tag existant demandé à la main.
+  # Cible de la release : sorties de Release Please, tag existant demandé à la
+  # main, ou (répétition) version des crates sur le commit lancé.
+  # `publish` vaut `false` en répétition : rien n'est attaché à une release.
   target:
     needs: release
-    if: needs.release.outputs.release_created == 'true' || inputs.rebuild-tag != ''
+    if: >-
+      ${{ !cancelled() && (
+        (needs.release.result == 'success' && (needs.release.outputs.release_created == 'true' || inputs.rebuild-tag != ''))
+        || inputs.dry-run
+      ) }}
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
       version: ${{ steps.resolve.outputs.version }}
       ref: ${{ steps.resolve.outputs.ref }}
+      publish: ${{ steps.resolve.outputs.publish }}
     steps:
+      - uses: actions/checkout@v4
+        if: ${{ inputs.dry-run }}
+        with:
+          persist-credentials: false
+          sparse-checkout: crates/vault-cli/Cargo.toml
+          sparse-checkout-cone-mode: false
       - name: Résoudre tag, version et commit
         id: resolve
         env:
@@ -56,9 +79,20 @@ jobs:
           TAG_NAME: ${{ needs.release.outputs.tag_name }}
           RELEASE_SHA: ${{ needs.release.outputs.release_sha }}
           REBUILD_TAG: ${{ inputs.rebuild-tag }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          RUN_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [ "$CREATED" = "true" ]; then
+          publish=true
+          if [ "$DRY_RUN" = "true" ]; then
+            if [ -n "$REBUILD_TAG" ]; then
+              echo "::error::répétition et rebuild-tag sont exclusifs : videz rebuild-tag pour une répétition, ou décochez dry-run pour reconstruire $REBUILD_TAG."
+              exit 1
+            fi
+            version="$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/vault-cli/Cargo.toml | head -n 1)"
+            tag="v$version"; ref="$RUN_SHA"; publish=false
+            echo "Répétition de $tag sur $RUN_SHA : artefacts du run seulement, aucune release touchée."
+          elif [ "$CREATED" = "true" ]; then
             tag="$TAG_NAME"; ref="$RELEASE_SHA"
           else
             tag="$REBUILD_TAG"; ref="refs/tags/$REBUILD_TAG"
@@ -75,11 +109,15 @@ jobs:
             echo "tag=$tag"
             echo "version=${tag#v}"
             echo "ref=$ref"
+            echo "publish=$publish"
           } >> "$GITHUB_OUTPUT"
 
   binaries:
     name: tholos (${{ matrix.target }})
     needs: target
+    # Explicite : en répétition, `release` est sauté, et un ancêtre sauté ferait
+    # sauter ce job avec la condition implicite `success()`.
+    if: ${{ !cancelled() && needs.target.result == 'success' }}
     permissions:
       contents: write
     strategy:
@@ -154,6 +192,7 @@ jobs:
           retention-days: 14
       # --clobber : relancer le job remplace l'archive au lieu d'échouer (idempotent).
       - name: Attacher l'archive à la release
+        if: needs.target.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ASSET_PATH: ${{ steps.package.outputs.path }}
@@ -168,6 +207,9 @@ jobs:
   desktop:
     name: desktop (${{ matrix.platform }})
     needs: target
+    # Explicite : en répétition, `release` est sauté, et un ancêtre sauté ferait
+    # sauter ce job avec la condition implicite `success()`.
+    if: ${{ !cancelled() && needs.target.result == 'success' }}
     permissions:
       contents: write
     strategy:
@@ -314,6 +356,7 @@ jobs:
           retention-days: 14
       # --clobber : relancer le job remplace les installeurs au lieu d'échouer (idempotent).
       - name: Attacher les installeurs à la release
+        if: needs.target.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           DIR: ${{ steps.package.outputs.dir }}
@@ -323,7 +366,8 @@ jobs:
   # Calculées sur les archives réellement attachées à la release (pas sur les
   # artefacts du run) : une reconstruction partielle par `rebuild-tag` garde des
   # sommes exactes. Idempotent : `SHA256SUMS` est remplacé, la section n'est
-  # ajoutée qu'une fois (repère HTML).
+  # ajoutée qu'une fois (repère HTML). En répétition, sommes et notes sont
+  # calculées sur les artefacts du run et publiées comme artefact, sans release.
   checksums:
     name: SHA256SUMS et notes de version
     needs: [target, binaries, desktop]
@@ -333,6 +377,7 @@ jobs:
       contents: write
     env:
       TAG: ${{ needs.target.outputs.tag }}
+      PUBLISH: ${{ needs.target.outputs.publish }}
       GH_TOKEN: ${{ github.token }}
       EXPECTED: x86_64-unknown-linux-gnu.tar.gz x86_64-pc-windows-msvc.zip aarch64-apple-darwin.tar.gz
       EXPECTED_DESKTOP: linux-x86_64.deb linux-x86_64.AppImage windows-x86_64.msi macos-arm64.dmg
@@ -342,6 +387,7 @@ jobs:
           ref: ${{ needs.target.outputs.ref }}
           persist-credentials: false
       - name: Télécharger les archives et installeurs attachés à la release
+        if: needs.target.outputs.publish == 'true'
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/assets"
@@ -350,6 +396,13 @@ jobs:
             --pattern "tholos-$TAG-*.tar.gz" --pattern "tholos-$TAG-*.zip" \
             --pattern "tholosvault-desktop-$TAG-*" --clobber \
             || echo "::warning::téléchargement des archives de $TAG incomplet ou vide."
+      # Répétition : les mêmes fichiers, pris dans les artefacts de ce run.
+      - name: Rassembler les archives et installeurs du run (répétition)
+        if: needs.target.outputs.publish != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/assets
+          merge-multiple: true
       - name: Calculer SHA256SUMS
         id: sums
         run: |
@@ -365,15 +418,21 @@ jobs:
           shopt -s nullglob
           files=(tholos-"$TAG"-* tholosvault-desktop-"$TAG"-*)
           if [ "${#files[@]}" -eq 0 ]; then
-            echo "::error::aucune archive tholos attachée à $TAG : relancez Release avec rebuild-tag=$TAG."
+            if [ "$PUBLISH" = "true" ]; then
+              echo "::error::aucune archive tholos attachée à $TAG : relancez Release avec rebuild-tag=$TAG."
+            else
+              echo "::error::répétition : aucune archive produite par les jobs binaries et desktop de ce run ; lisez leurs journaux."
+            fi
             exit 1
           fi
           sha256sum "${files[@]}" | LC_ALL=C sort -k2 > SHA256SUMS
           cat SHA256SUMS
           echo "missing=${missing# }" >> "$GITHUB_OUTPUT"
       - name: Attacher SHA256SUMS à la release
+        if: needs.target.outputs.publish == 'true'
         run: gh release upload "$TAG" "$RUNNER_TEMP/assets/SHA256SUMS" --clobber --repo "$GITHUB_REPOSITORY"
       - name: Ajouter la section Installation aux notes de version
+        if: needs.target.outputs.publish == 'true'
         run: |
           set -euo pipefail
           notes="$RUNNER_TEMP/notes.md"
@@ -385,6 +444,31 @@ jobs:
           printf '\n' >> "$notes"
           sed "s/{{TAG}}/$TAG/g" .github/release/installation.md >> "$notes"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes"
+      # Répétition : la section telle qu'elle serait ajoutée aux notes, à relire.
+      - name: Préparer SHA256SUMS et la section Installation (répétition)
+        if: needs.target.outputs.publish != 'true'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/repetition"
+          mkdir -p "$out"
+          cp "$RUNNER_TEMP/assets/SHA256SUMS" "$out/"
+          sed "s/{{TAG}}/$TAG/g" .github/release/installation.md > "$out/notes-installation.md"
+          {
+            echo "## Répétition de $TAG"
+            echo
+            echo "Rien n'a été publié. Fichiers produits (artefacts de ce run) :"
+            echo
+            echo '```'
+            cat "$out/SHA256SUMS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: needs.target.outputs.publish != 'true'
+        with:
+          name: repetition-${{ needs.target.outputs.tag }}
+          path: ${{ runner.temp }}/repetition/*
+          if-no-files-found: error
+          retention-days: 14
       - name: Signaler les cibles manquantes
         if: steps.sums.outputs.missing != ''
         env:
