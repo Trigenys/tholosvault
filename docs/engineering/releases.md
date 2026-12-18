@@ -1,6 +1,6 @@
 # Publier une version de tholosvault
 
-Statut : chaîne de release complète (étapes 1 à 4), à éprouver par la première publication `v0.1.0`. Cadrage : MVP = lien GitHub
+Statut : chaîne de release complète (étapes 1 à 4), à éprouver par une répétition (`dry-run`) puis par la première publication `v0.1.0`. Cadrage : MVP = lien GitHub
 Releases, binaires non signés (décision D9 de `docs/produit/cadrage-surfaces.md`).
 
 ## Étapes de la chaîne
@@ -138,6 +138,31 @@ lui-même Release Please (doublon du job `release`), ne produit que le MSI Windo
 `tauri-action` est écarté pour la même raison de création de release et parce que `gh release
 upload` suffit.
 
+## Répétition avant publication
+
+La chaîne ne s'éprouve vraiment qu'en publiant ; une **répétition** la fait tourner de bout en bout
+sans rien publier :
+
+1. Actions → Release → Run workflow, sur la branche voulue (`main` avant la première release) ;
+2. cocher `dry-run`, laisser `rebuild-tag` vide (les deux sont exclusifs : échec explicite sinon).
+
+Le run saute Release Please (aucune PR de release ni release touchée), prend la version des crates
+(`crates/vault-cli/Cargo.toml`, tag annoncé `v0.1.0`) et le commit lancé, puis exécute les jobs
+`binaries`, `desktop` et `checksums` avec **tous leurs contrôles** (version annoncée, un fichier par
+format, `.deb`, `.dmg`, installation silencieuse du MSI, cibles manquantes). Seules les étapes
+d'attache (`gh release upload`, `gh release edit`) sont sautées. Résultat dans les artefacts du run :
+une archive par cible, les installeurs, et `repetition-v0.1.0` (`SHA256SUMS`, `notes-installation.md`,
+la section telle qu'elle serait ajoutée aux notes) ; le résumé du run liste les sommes.
+
+Idempotente : relancer une répétition ne laisse aucune trace hors du run (artefacts gardés 14 jours).
+Une répétition verte sur le commit de `main` qui sera publié est la preuve attendue avant de fusionner
+la PR de release.
+
+Décision (reuse-first) : **Adapt** du workflow existant (`workflow_dispatch`, mêmes jobs) plutôt qu'un
+workflow de répétition séparé, qui dupliquerait les contrôles et pourrait diverger de la release
+réelle ; `actions/download-artifact` (déjà de la même famille que `upload-artifact`) rassemble les
+fichiers du run pour les sommes.
+
 ## Versions des crates
 
 Les crates sont en `0.1.0`, la version de la première release : rien à aligner pour `v0.1.0`.
@@ -150,8 +175,9 @@ pointe l'ancien commit) : il faut publier un correctif `X.Y.Z+1`.
 ## Publier v0.1.0
 
 1. Fusionner la PR qui introduit ce workflow (commit de fusion).
-2. Attendre la PR de release « chore(main): release 0.1.0 » ouverte par Release Please.
-3. La relire puis la fusionner : le tag `v0.1.0` et la release GitHub sont créés.
+2. Lancer une répétition sur `main` (section ci-dessus) et attendre qu'elle soit verte.
+3. Attendre la PR de release « chore(main): release 0.1.0 » ouverte par Release Please.
+4. La relire puis la fusionner : le tag `v0.1.0` et la release GitHub sont créés.
 
 Les binaires et les installeurs desktop sont attachés quelques minutes après la création de la
 release (jobs `binaries` et `desktop`), puis `SHA256SUMS` et la section « Installation » des notes (job `checksums`).
