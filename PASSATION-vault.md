@@ -1056,3 +1056,48 @@
   et #103) ; icônes définitives.
 - Prochain livrable conseillé : branchement des trois réglages sur l'écran 8 (après #150), puis repli
   « Extraire » de l'écran 2 ; côté release, rien avant la fusion de la chaîne par le mainteneur.
+
+## 2026-12-18 14:18 — Routine quotidienne : répétition de release, réglages de l'écran 8, recherche de mises à jour
+
+- Base : `main` a43dae1 (inchangé depuis le 2026-12-07). PR ouvertes au départ : #119 à #151 (routines du
+  2026-12-10 au 2026-12-17), #36 (release 0.1.0), R&D (#83, #86, #89, #90, #103, #108, #118). Aucune n'a
+  été touchée. Maquette `Statut : validée` sur `main` ; planches Parametres et Onboarding relues.
+- Trois PR, toutes empilées sur la pile existante :
+  - #152 https://github.com/Trigenys/tholosvault/pull/152 — `ci/release-repetition` (base #128) : entrée
+    `dry-run` du workflow Release ; Release Please sauté, version lue dans les crates, binaires,
+    installeurs, SHA256SUMS et section Installation construits et contrôlés sur le commit lancé, en
+    artefacts du run seulement (aucune étape d'attache) ; `dry-run` et `rebuild-tag` exclusifs.
+    `docs/engineering/releases.md` : section « Répétition avant publication ».
+  - #153 https://github.com/Trigenys/tholosvault/pull/153 — `feat/desktop-reglages-ecran` (base #150) :
+    « Lettre proposée » (Windows seulement, écart justifié), « Performances · Vitesse », « Chercher les
+    mises à jour au démarrage » branchés sur `settings_update`.
+  - #154 https://github.com/Trigenys/tholosvault/pull/154 — `feat/desktop-mises-a-jour` (base #153) :
+    commande `updates_check` (une requête HTTPS anonyme vers `releases/latest`, délai 10 s, 404 =
+    aucune version publiée), appelée au démarrage seulement si le réglage est coché ; ligne « Version
+    0.1.0 · à jour » de la maquette. `tauri-plugin-updater` écarté (installe, exige signature et secret).
+- Ordre de fusion : #119 → #124 → #128 → #152 ; … → #146 → #150 → #153 → #154 ; #148 → #149
+  indépendantes de #153 / #154 (fusions d'essai sans conflit, front 76 tests verts).
+- Preuves : dépendances Tauri (webkit2gtk, gtk3, fuse3) installées. #154 (pile complète) : fmt OK,
+  clippy `-D warnings` 0, 318 tests Rust verts, 8 ignorés (309 / 7 sur #150) ; front 70 verts. #153 :
+  309 verts, front 67 verts. `actionlint` 0 sur `release.yml` ; script de résolution de la cible
+  exécuté sur les quatre cas. Test réseau ignoré exécuté contre l'API GitHub réelle : `no_release`
+  (exact). Écran 8 rendu dans Chromium (IPC simulé). Bench : non concerné, aucun seuil touché.
+- Quasi-incidents (à consigner dans `lessons-learned.md` quand #83 et #89 l'auront libéré) :
+  (1) identité git de l'environnement toujours celle de l'outil : commits faits avec `Routine
+  tholosvault` ; (2) pied de page d'attribution réinjecté dans les corps de #152, #153, #154 et de
+  cette PR malgré la mise à jour (I-011) : à retirer à la main dans l'interface GitHub ; (3) preuves
+  lancées en arrière-plan puis changement de branche dans le même arbre : run interrompu et relancé
+  branche par branche (prévention : une branche par exécution de preuves, ou un worktree dédié).
+- Release : étapes 1 à 4 livrées (#32, #119, #124, #128), plus la répétition (#152) ; non éprouvées.
+  À faire par le mainteneur : fusionner #119 → #124 → #128 → #152, lancer une répétition sur `main`
+  (Actions → Release → Run workflow, `dry-run` coché), puis relire et fusionner #36 (crée `v0.1.0`).
+  Aucun tag créé.
+- Desktop : commandes Rust du cadrage toutes faites, plus `archive_extract` et `updates_check` ;
+  écrans 1 à 8 faits, réglages de l'écran 8 complets. Restent : factoriser l'extraction de fichier
+  (CLI et desktop) dans `vault-core` quand `lib.rs` sera libéré ; tests montés et fuse3 dans le job CI
+  desktop (`ci.yml` modifié par #89 et #103) ; icônes définitives ; parcours « Extraire… » à vérifier
+  dans l'app réelle par le mainteneur.
+- Point d'attention : 30+ PR ouvertes et empilées, `main` inchangé depuis onze jours. Chaque routine
+  allonge la pile ; la fusion de la chaîne de release et de la pile desktop est le prochain geste utile.
+- Prochain livrable conseillé : aucun nouvel écran avant fusion ; après fusion, répétition de release
+  sur `main`, puis tests montés dans le job CI desktop.
