@@ -22,6 +22,9 @@ const defaults: SettingsData = {
   default_reserve_percent: 5,
   mount_dir: null,
   usage_statistics: false,
+  preferred_drive_letter: null,
+  speed: "auto",
+  check_updates_at_startup: true,
 };
 
 function at(hours: number, minutes: number, daysAgo = 0): number {
@@ -37,7 +40,10 @@ const history: HistoryEntry[] = [
   { at: at(23, 0, 1), kind: "closed", path: "/a/jeux.vault", name: "jeux.vault", ok: true, message: "Lecteur fermé." },
 ];
 
-function setup(over: Partial<Record<string, (args: Record<string, unknown>) => unknown>> = {}) {
+function setup(
+  over: Partial<Record<string, (args: Record<string, unknown>) => unknown>> = {},
+  driver: DriverStatus = ready,
+) {
   const calls: { cmd: string; args: Record<string, unknown> }[] = [];
   mockIPC((cmd, raw) => {
     const args = (raw ?? {}) as Record<string, unknown>;
@@ -52,7 +58,7 @@ function setup(over: Partial<Record<string, (args: Record<string, unknown>) => u
     throw new Error(`commande inattendue : ${cmd}`);
   });
   const onCheckDriver = vi.fn();
-  render(<Settings version="0.1.0" driver={ready} driverError={null} onCheckDriver={onCheckDriver} />);
+  render(<Settings version="0.1.0" driver={driver} driverError={null} onCheckDriver={onCheckDriver} />);
   return { calls, onCheckDriver };
 }
 
@@ -80,6 +86,63 @@ describe("Réglages et aide", () => {
     await vi.waitFor(() => expect(box).toBeChecked());
     expect(calls.filter((c) => c.cmd === "settings_update").map((c) => c.args.settings)).toEqual([
       { ...defaults, usage_statistics: true },
+    ]);
+  });
+
+  it("« Vitesse » propose les trois choix de la maquette et enregistre celui de la personne", async () => {
+    const { calls } = setup();
+    expect(screen.getByRole("heading", { name: "Performances" })).toBeInTheDocument();
+    const speed = await screen.findByRole("combobox", { name: /Vitesse/ });
+    await vi.waitFor(() => expect(speed).toBeEnabled());
+    expect(speed).toHaveValue("auto");
+    expect(within(speed).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Automatique",
+      "Économiser l’ordinateur",
+      "Le plus vite possible",
+    ]);
+    expect(screen.getByText("L’app s’adapte à votre ordinateur.")).toBeInTheDocument();
+    fireEvent.change(speed, { target: { value: "economy" } });
+    await vi.waitFor(() => expect(speed).toHaveValue("economy"));
+    expect(calls.filter((c) => c.cmd === "settings_update").map((c) => c.args.settings)).toEqual([
+      { ...defaults, speed: "economy" },
+    ]);
+  });
+
+  it("« Chercher les mises à jour au démarrage » est coché par défaut et se décoche", async () => {
+    const { calls } = setup();
+    const box = await screen.findByRole("checkbox", { name: "Chercher les mises à jour au démarrage" });
+    await vi.waitFor(() => expect(box).toBeEnabled());
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    await vi.waitFor(() => expect(box).not.toBeChecked());
+    expect(calls.filter((c) => c.cmd === "settings_update").map((c) => c.args.settings)).toEqual([
+      { ...defaults, check_updates_at_startup: false },
+    ]);
+  });
+
+  it("« Lettre proposée » n'apparaît pas hors Windows (l'archive s'ouvre dans un dossier)", async () => {
+    setup();
+    await screen.findByRole("combobox", { name: /Vitesse/ });
+    expect(screen.queryByRole("combobox", { name: "Lettre proposée" })).not.toBeInTheDocument();
+  });
+
+  it("« Lettre proposée » sous Windows : la première libre par défaut, puis la lettre choisie, puis retour", async () => {
+    const windows: DriverStatus = { ...ready, os: "windows", driver: "WinFsp" };
+    const { calls } = setup({}, windows);
+    const letter = await screen.findByRole("combobox", { name: "Lettre proposée" });
+    await vi.waitFor(() => expect(letter).toBeEnabled());
+    expect(letter).toHaveValue("");
+    const options = within(letter).getAllByRole("option").map((o) => o.textContent);
+    expect(options[0]).toBe("La première libre");
+    expect(options.slice(1, 3)).toEqual(["E:", "F:"]);
+    expect(options).toHaveLength(23);
+    fireEvent.change(letter, { target: { value: "T:" } });
+    await vi.waitFor(() => expect(letter).toHaveValue("T:"));
+    fireEvent.change(letter, { target: { value: "" } });
+    await vi.waitFor(() => expect(letter).toHaveValue(""));
+    expect(calls.filter((c) => c.cmd === "settings_update").map((c) => c.args.settings)).toEqual([
+      { ...defaults, preferred_drive_letter: "T:" },
+      { ...defaults, preferred_drive_letter: null },
     ]);
   });
 
