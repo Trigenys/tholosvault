@@ -1101,3 +1101,30 @@
   allonge la pile ; la fusion de la chaîne de release et de la pile desktop est le prochain geste utile.
 - Prochain livrable conseillé : aucun nouvel écran avant fusion ; après fusion, répétition de release
   sur `main`, puis tests montés dans le job CI desktop.
+
+## 2026-12-19 14:10 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (douze jours). PR ouvertes au départ : #36, #119 à
+  #155, R&D (#83, #86, #89, #90, #103, #108, #118). Aucune touchée. Aucun tag ni release.
+- Décision : aucune PR de fonctionnalité aujourd'hui (une seule PR, celle-ci, au lieu de trois). Raison :
+  les quatre étapes de la release et la répétition sont livrées (#119, #124, #128, #152) ; toutes les
+  commandes Rust du cadrage et les écrans 1 à 8 sont livrés ; les restes (tests montés dans `ci.yml`,
+  extraction factorisée dans `vault-core/src/lib.rs`) touchent des fichiers modifiés par des PR ouvertes
+  (#89, #103) ou n'existent qu'après fusion. Une PR de plus allongerait une pile de 37 PR empilées sans
+  rien rendre publiable : la fusion par le mainteneur est le seul geste qui fait avancer le MVP.
+- Contrôle de fusion de la pile complète (arbre de travail jetable, rien poussé) : `main` +
+  `ci/release-repetition` (#152) + `feat/desktop-mises-a-jour` (#154) + `feat/desktop-bouton-extraire`
+  (#149) ; fusion automatique sans conflit (`apps/desktop/README.md`, `src-tauri/src/lib.rs`,
+  `src/lib/api.ts`, `src/styles.css` fusionnés proprement). Résultat : fmt OK, clippy `-D warnings` 0,
+  325 tests Rust verts, 8 ignorés, 0 échec ; front 76 tests verts (12 fichiers), build Vite OK.
+  Dépendances Tauri présentes dans l'environnement après `apt-get update`.
+- Ordre de fusion inchangé : release #119 → #124 → #128 → #152 ; desktop #120 → #121 → … → #146, puis
+  #148 → #149 et #150 → #153 → #154 ; passations #123 → … → #155 → celle-ci ; enfin #36.
+- Release : étapes 1 à 4 livrées, répétition livrée ; non éprouvées sur `main`. À faire par le
+  mainteneur : fusionner la chaîne de release, lancer Actions → Release → Run workflow avec `dry-run`
+  sur `main`, relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : rien de nouveau ; restes identiques au 2026-12-18.
+- Recommandation : suspendre cette routine (ou la réduire à un contrôle de fusion) jusqu'à la fusion de
+  la pile ; chaque exécution sans fusion ne produit que des PR empilées supplémentaires.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et
+  fuse3 dans le job CI desktop.
