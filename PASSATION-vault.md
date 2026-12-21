@@ -1147,3 +1147,26 @@
   fusion de la pile.
 - Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et
   fuse3 dans le job CI desktop.
+
+## 2026-12-21 14:03 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (quatorze jours). Depuis la routine du 2026-12-20 :
+  aucune fusion, aucun commit sur une branche de PR, aucun commentaire ni revue (seule activité : le
+  workflow « Repository governance » sur `main`, vert). Aucun tag ni release.
+- Décision : identique aux 2026-12-19 et 2026-12-20, aucune PR de fonctionnalité (une seule PR, celle-ci,
+  au lieu de trois). Les restes (tests montés et fuse3 dans `ci.yml`, extraction factorisée dans
+  `vault-core`) touchent des fichiers de PR ouvertes (#89, #103) ou n'existent qu'après fusion ; le
+  contrôle de fusion de la pile du 2026-12-19 reste valable (aucune branche n'a changé).
+- Cette PR est empilée sur `chore/passation-2026-12-20` (#157) : à fusionner après elle.
+- Quasi-incident : le commit de #157 porte l'identité git par défaut de l'environnement (outil), contrairement
+  à la consigne ; ce commit-ci est fait avec `Routine tholosvault`. À corriger par réécriture de la branche
+  de #157 au moment de la fusion (fusion par écrasement) et à consigner dans `lessons-learned.md`
+  quand #83 et #89 l'auront libéré.
+- Release : étapes 1 à 4 et répétition livrées, non éprouvées sur `main`. À faire par le mainteneur :
+  fusionner #119 → #124 → #128 → #152, lancer Actions → Release → Run workflow (`dry-run`) sur `main`,
+  relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : rien de nouveau ; ordre de fusion inchangé (#120 → … → #146, #148 → #149, #150 → #153 → #154).
+- Recommandation maintenue : suspendre cette routine ou la réduire à un contrôle de fusion jusqu'à la
+  fusion de la pile.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et
+  fuse3 dans le job CI desktop.
