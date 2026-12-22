@@ -1170,3 +1170,22 @@
   fusion de la pile.
 - Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et
   fuse3 dans le job CI desktop.
+
+## 2026-12-22 14:03 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (quinze jours). Depuis la routine du 2026-12-21 :
+  aucune fusion, aucun commit sur une branche de PR, aucun commentaire ni revue. Aucun tag ni release.
+- Décision : identique aux 2026-12-19, 20 et 21, aucune PR de fonctionnalité (une seule PR, celle-ci, au
+  lieu de trois). Release (étapes 1 à 4 et répétition : #32, #119, #124, #128, #152) et desktop (commandes
+  Rust du cadrage et écrans 1 à 8) sont livrés ; les restes (tests montés et fuse3 dans `ci.yml`,
+  extraction factorisée dans `vault-core`) touchent des fichiers de PR ouvertes (#89, #103) ou n'existent
+  qu'après fusion. Contrôle de fusion de la pile du 2026-12-19 toujours valable (aucune branche modifiée).
+- Cette PR est empilée sur `chore/passation-2026-12-21` (#158) : à fusionner après elle.
+- Release : à faire par le mainteneur — fusionner #119 → #124 → #128 → #152, lancer Actions → Release →
+  Run workflow (`dry-run`) sur `main`, relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : rien de nouveau ; ordre de fusion inchangé (#120 → … → #146, #148 → #149, #150 → #153 → #154).
+- Recommandation maintenue (quatrième jour) : suspendre cette routine ou la réduire à un contrôle de
+  fusion ; les passations quotidiennes #155 à #159 s'empilent sans faire avancer le MVP et peuvent être
+  fusionnées en une seule par écrasement.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et
+  fuse3 dans le job CI desktop.
