@@ -43,7 +43,7 @@ impl ArchiveSummary {
     /// Taille logique / taille de l'archive (`None` pour une archive vide).
     pub fn ratio(&self) -> Option<f64> {
         (self.logical_bytes > 0 && self.archive_bytes > 0)
-            .then(|| self.logical_bytes as f64 / self.archive_bytes as f64)
+            .then_some(self.logical_bytes as f64 / self.archive_bytes as f64)
     }
 
     /// Part de la parité dans l'archive, en %.
