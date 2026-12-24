@@ -1,0 +1,87 @@
+# Fuzzing de vault-core (TV-RD-026, issue #68). AppFactory ne fournit pas de
+# workflow de fuzzing réutilisable (vérifié le 2026-12-24) : workflow dédié.
+# - pull_request : non-régression stable (graines, mutations déterministes,
+#   régressions enregistrées), seulement si le cœur ou le harnais change.
+# - schedule / workflow_dispatch : `cargo fuzz` nightly, budget borné par cible.
+name: Fuzz
+
+on:
+  pull_request:
+    paths:
+      - crates/vault-core/**
+      - fuzz/**
+      - .github/workflows/fuzz.yml
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Durée par cible, en secondes
+        required: false
+        default: '300'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    name: fuzz (non-régression, stable)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - name: fmt
+        run: cargo fmt --manifest-path fuzz/Cargo.toml -- --check
+      - name: clippy
+        run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
+      - name: tests
+        run: cargo test --manifest-path fuzz/Cargo.toml --release
+
+  fuzz:
+    name: fuzz (${{ matrix.target }})
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [bounded_open, archive_open, parse_tables, repair]
+    env:
+      SECONDS_PER_TARGET: ${{ github.event.inputs.seconds || '300' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - name: cargo-fuzz
+        run: cargo install cargo-fuzz --locked --version 0.13.2
+      - name: graines
+        run: cargo run --manifest-path fuzz/Cargo.toml --release --bin seed_corpus
+      - name: fuzzing
+        working-directory: fuzz
+        run: >
+          cargo fuzz run ${{ matrix.target }} --
+          -max_total_time=${SECONDS_PER_TARGET}
+          -rss_limit_mb=2048 -max_len=1048576
+      - name: entrées fautives
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/
+          if-no-files-found: ignore

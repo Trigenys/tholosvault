@@ -1,0 +1,61 @@
+# Suite de fuzzing de vault-core (TV-RD-026, issue #68).
+# Espace de travail séparé : `cargo fuzz` exige nightly et ne doit pas entrer
+# dans le workspace racine (stable). Mode d'emploi : fuzz/README.md.
+[package]
+name = "vault-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+vault-core = { path = "../crates/vault-core" }
+libfuzzer-sys = "0.4"
+tempfile = "3"
+
+[[bin]]
+name = "bounded_open"
+path = "fuzz_targets/bounded_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "archive_open"
+path = "fuzz_targets/archive_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_tables"
+path = "fuzz_targets/parse_tables.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "repair"
+path = "fuzz_targets/repair.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "seed_corpus"
+path = "src/bin/seed_corpus.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1
