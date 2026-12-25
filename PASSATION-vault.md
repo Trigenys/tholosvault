@@ -1207,3 +1207,24 @@
   fusion ; les passations #155 à celle-ci peuvent être fusionnées en une seule par écrasement.
 - Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et
   fuse3 dans le job CI desktop.
+
+## 2026-12-25 14:04 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (dix-huit jours). Depuis la routine du 2026-12-23 :
+  aucune fusion, aucun commit sur les branches de release, desktop ou passation, aucun commentaire ni revue.
+  Aucun tag ni release. Nouvelles PR R&D hors périmètre de la routine (#161 fuzzing, #162, #163) : non
+  touchées ; #161 modifie `crates/vault-core/src/summary.rs` et ajoute `fuzz/` et `fuzz.yml`, fichiers
+  qu'aucune PR de release ou desktop ne modifie (recoupement par liste de fichiers, pas de conflit attendu).
+- Décision : identique aux 2026-12-19 à 23, aucune PR de fonctionnalité (une seule PR, celle-ci, au lieu de
+  trois). Release (#32, #119, #124, #128, répétition #152) et desktop (commandes Rust du cadrage, écrans 1
+  à 8) sont livrés et en attente de fusion ; les restes (tests montés et fuse3 dans `ci.yml`, extraction
+  factorisée dans `vault-core`) touchent des fichiers de PR ouvertes (#89, #103) ou n'existent qu'après
+  fusion. Contrôle de fusion du 2026-12-19 toujours valable (aucune branche de la pile modifiée).
+- Cette PR est empilée sur `chore/passation-2026-12-23` (#160) : à fusionner après elle.
+- Release : à faire par le mainteneur — fusionner #119 → #124 → #128 → #152, lancer Actions → Release →
+  Run workflow (`dry-run`) sur `main`, relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : rien de nouveau ; ordre de fusion inchangé (#120 → … → #146, #148 → #149, #150 → #153 → #154).
+- Recommandation maintenue (sixième jour) : suspendre cette routine ou la réduire à un contrôle de fusion ;
+  les passations #155 à celle-ci peuvent être fusionnées en une seule par écrasement.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et fuse3
+  dans le job CI desktop.
