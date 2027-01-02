@@ -1228,3 +1228,152 @@
   les passations #155 à celle-ci peuvent être fusionnées en une seule par écrasement.
 - Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et fuse3
   dans le job CI desktop.
+
+## 2026-12-26 14:03 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (dix-neuf jours). Depuis la routine du 2026-12-25 :
+  aucune fusion, aucun commit sur une branche de PR, aucun commentaire ni revue. Aucun tag ni release.
+- Décision : identique aux 2026-12-19 à 25, aucune PR de fonctionnalité (une seule PR, celle-ci, au lieu de
+  trois). Release (#32, #119, #124, #128, répétition #152) et desktop (commandes Rust du cadrage, écrans 1
+  à 8) sont livrés et en attente de fusion ; les restes touchent des fichiers de PR ouvertes ou n'existent
+  qu'après fusion. Contrôle de fusion du 2026-12-19 toujours valable (aucune branche de la pile modifiée).
+- Cette PR est empilée sur `chore/passation-2026-12-25` (#164) : à fusionner après elle.
+- Release : à faire par le mainteneur — fusionner #119 → #124 → #128 → #152, lancer Actions → Release →
+  Run workflow (`dry-run`) sur `main`, relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : rien de nouveau ; ordre de fusion inchangé (#120 → … → #146, #148 → #149, #150 → #153 → #154).
+- Recommandation maintenue (septième jour) : suspendre cette routine ou la réduire à un contrôle de fusion ;
+  les passations #155 à celle-ci peuvent être fusionnées en une seule par écrasement.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et fuse3
+  dans le job CI desktop.
+
+## 2026-12-27 14:03 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (vingt jours). Depuis la routine du 2026-12-26 :
+  aucune fusion, aucun commit sur une branche de PR, aucun commentaire ni revue. Aucun tag ni release.
+- Décision : identique aux 2026-12-19 à 26, aucune PR de fonctionnalité (aucune PR nouvelle au lieu de
+  trois). Pour ne pas allonger la pile, cette entrée est ajoutée à la branche de #165 (passation de la
+  veille, même fichier, ajout seul) plutôt que dans une nouvelle PR. Release (#32, #119, #124, #128,
+  répétition #152) et desktop (commandes Rust du cadrage, écrans 1 à 8) sont livrés et en attente de
+  fusion ; les restes touchent des fichiers de PR ouvertes ou n'existent qu'après fusion. Contrôle de
+  fusion du 2026-12-19 toujours valable (aucune branche de la pile modifiée).
+- Release : à faire par le mainteneur — fusionner #119 → #124 → #128 → #152, lancer Actions → Release →
+  Run workflow (`dry-run`) sur `main`, relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : rien de nouveau ; ordre de fusion inchangé (#120 → … → #146, #148 → #149, #150 → #153 → #154).
+- Recommandation maintenue (huitième jour) : suspendre cette routine ou la réduire à un contrôle de
+  fusion ; les passations #155 à #165 peuvent être fusionnées en une seule par écrasement.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et fuse3
+  dans le job CI desktop.
+
+## 2026-12-28 14:03 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (vingt et un jours). Depuis la routine du
+  2026-12-27 : aucune fusion, aucun commit sur une branche de PR, aucun commentaire ni revue (seule
+  activité : le workflow « Repository governance » sur `main`, vert). Aucun tag ni release.
+- Décision : identique aux 2026-12-19 à 27, aucune PR de fonctionnalité (aucune PR nouvelle au lieu de
+  trois). Entrée ajoutée à la branche de #165 (même fichier, ajout seul). Release (#32, #119, #124, #128,
+  répétition #152) et desktop (commandes Rust du cadrage, écrans 1 à 8) sont livrés et en attente de
+  fusion ; les restes touchent des fichiers de PR ouvertes ou n'existent qu'après fusion. Contrôle de
+  fusion du 2026-12-19 toujours valable (aucune branche de la pile modifiée).
+- Release : à faire par le mainteneur — fusionner #119 → #124 → #128 → #152, lancer Actions → Release →
+  Run workflow (`dry-run`) sur `main`, relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : rien de nouveau ; ordre de fusion inchangé (#120 → … → #146, #148 → #149, #150 → #153 → #154).
+- Recommandation maintenue (neuvième jour) : suspendre cette routine ou la réduire à un contrôle de
+  fusion ; les passations #155 à #165 peuvent être fusionnées en une seule par écrasement.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et fuse3
+  dans le job CI desktop.
+
+## 2026-12-29 14:03 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (vingt-deux jours). Depuis la routine du
+  2026-12-28 : aucune fusion, aucun commit sur une branche de PR de la pile, aucun commentaire ni revue.
+  Aucun tag ni release.
+- Décision : identique aux 2026-12-19 à 28, aucune PR de fonctionnalité (aucune PR nouvelle au lieu de
+  trois). Entrée ajoutée à la branche de #165 (même fichier, ajout seul). Release (#32, #119, #124, #128,
+  répétition #152) et desktop (commandes Rust du cadrage, écrans 1 à 8) sont livrés et en attente de
+  fusion ; les restes touchent des fichiers de PR ouvertes ou n'existent qu'après fusion. Contrôle de
+  fusion du 2026-12-19 toujours valable (aucune branche de la pile modifiée).
+- Release : à faire par le mainteneur — fusionner #119 → #124 → #128 → #152, lancer Actions → Release →
+  Run workflow (`dry-run`) sur `main`, relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : rien de nouveau ; ordre de fusion inchangé (#120 → … → #146, #148 → #149, #150 → #153 → #154).
+- Recommandation maintenue (dixième jour) : suspendre cette routine ou la réduire à un contrôle de
+  fusion ; les passations #155 à #165 peuvent être fusionnées en une seule par écrasement.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et fuse3
+  dans le job CI desktop.
+
+## 2026-12-30 14:03 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (vingt-trois jours). Depuis la routine du
+  2026-12-29 : aucune fusion, aucun commit sur une branche de PR, aucun commentaire ni revue. Aucun tag
+  ni release.
+- Décision : identique aux 2026-12-19 à 29, aucune PR de fonctionnalité (aucune PR nouvelle au lieu de
+  trois). Entrée ajoutée à la branche de #165 (même fichier, ajout seul). Release (#32, #119, #124, #128,
+  répétition #152) et desktop (commandes Rust du cadrage, écrans 1 à 8) sont livrés et en attente de
+  fusion ; les restes touchent des fichiers de PR ouvertes ou n'existent qu'après fusion. Contrôle de
+  fusion du 2026-12-19 toujours valable (aucune branche de la pile modifiée).
+- Release : à faire par le mainteneur — fusionner #119 → #124 → #128 → #152, lancer Actions → Release →
+  Run workflow (`dry-run`) sur `main`, relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : rien de nouveau ; ordre de fusion inchangé (#120 → … → #146, #148 → #149, #150 → #153 → #154).
+- Recommandation maintenue (onzième jour) : suspendre cette routine ou la réduire à un contrôle de
+  fusion ; les passations #155 à #165 peuvent être fusionnées en une seule par écrasement.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et fuse3
+  dans le job CI desktop.
+
+## 2026-12-31 14:03 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (vingt-quatre jours). Depuis la routine du
+  2026-12-30 : aucune fusion, aucun commit sur une branche de PR, aucun commentaire ni revue. Aucun tag
+  ni release.
+- Décision : identique aux 2026-12-19 à 30, aucune PR de fonctionnalité (aucune PR nouvelle au lieu de
+  trois). Entrée ajoutée à la branche de #165 (même fichier, ajout seul). Release (#32, #119, #124, #128,
+  répétition #152) et desktop (commandes Rust du cadrage, écrans 1 à 8) sont livrés et en attente de
+  fusion ; les restes touchent des fichiers de PR ouvertes ou n'existent qu'après fusion. Contrôle de
+  fusion du 2026-12-19 toujours valable (aucune branche de la pile modifiée).
+- Release : à faire par le mainteneur — fusionner #119 → #124 → #128 → #152, lancer Actions → Release →
+  Run workflow (`dry-run`) sur `main`, relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : rien de nouveau ; ordre de fusion inchangé (#120 → … → #146, #148 → #149, #150 → #153 → #154).
+- Recommandation maintenue (douzième jour) : suspendre cette routine ou la réduire à un contrôle de
+  fusion ; les passations #155 à #165 peuvent être fusionnées en une seule par écrasement.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et fuse3
+  dans le job CI desktop.
+
+## 2027-01-01 14:03 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (vingt-cinq jours). Depuis la routine du
+  2026-12-31 : aucune fusion, aucun commit sur une branche de PR, aucun commentaire ni revue. Aucun tag
+  ni release. Maquette toujours « Statut : validée » sur `main`.
+- Décision : identique aux 2026-12-19 à 31, aucune PR de fonctionnalité (aucune PR nouvelle au lieu de
+  trois). Entrée ajoutée à la branche de #165 (même fichier, ajout seul). Release (#32, #119, #124, #128,
+  répétition #152) et desktop (commandes Rust du cadrage, écrans 1 à 8) sont livrés et en attente de
+  fusion ; les restes touchent des fichiers de PR ouvertes ou n'existent qu'après fusion. Contrôle de
+  fusion du 2026-12-19 toujours valable (aucune branche de la pile modifiée).
+- Release : à faire par le mainteneur — fusionner #119 → #124 → #128 → #152, lancer Actions → Release →
+  Run workflow (`dry-run`) sur `main`, relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : rien de nouveau ; ordre de fusion inchangé (#120 → … → #146, #148 → #149, #150 → #153 → #154).
+- Recommandation maintenue (treizième jour) : suspendre cette routine ou la réduire à un contrôle de
+  fusion ; les passations #155 à #165 peuvent être fusionnées en une seule par écrasement.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et fuse3
+  dans le job CI desktop.
+
+## 2027-01-02 14:04 — Routine quotidienne : contrôle de la pile en attente, aucun nouveau livrable
+
+- Base : `main` a43dae1, inchangé depuis le 2026-12-07 (vingt-six jours). Depuis la routine du
+  2027-01-01 : aucune fusion, aucun commit sur une branche de PR, aucun commentaire ni revue. Aucun tag
+  ni release. Maquette toujours « Statut : validée » sur `main`.
+- Décision : identique aux 2026-12-19 à 2027-01-01, aucune PR de fonctionnalité (aucune PR nouvelle au
+  lieu de trois). Release (#32, #119, #124, #128, répétition #152) et desktop (commandes Rust a à f du
+  cadrage, écrans 1 à 8) sont livrés et en attente de fusion ; les restes touchent des fichiers de PR
+  ouvertes ou n'existent qu'après fusion. Entrée ajoutée à la branche de #165 (ajout seul).
+- Constat (prévention I-009 en défaut) : les corps des 47 PR ouvertes (#119 à #165) se terminent par un
+  pied de page d'attribution. Essai sur #165 : mise à jour du corps par `gh api -X PATCH` sans ce pied
+  de page, corps publié relu — le pied de page est rajouté à chaque écriture par l'outillage de la
+  routine. La résolution d'I-009 (« l'outil de mise à jour ne modifie pas le corps ») n'est plus vraie ;
+  les passations qui annonçaient le retrait ne sont pas vérifiées. Retrait possible seulement par le
+  mainteneur, dans l'interface GitHub (ou en écrasant les corps à la fusion). Mise à jour d'I-009 à faire
+  dans `docs/engineering/lessons-learned.md` quand #83 et #89 ne le verrouilleront plus.
+- Release : à faire par le mainteneur — fusionner #119 → #124 → #128 → #152, lancer Actions → Release →
+  Run workflow (`dry-run`) sur `main`, relire les artefacts, puis fusionner #36 (crée `v0.1.0`).
+- Desktop : ordre de fusion inchangé (#120 → … → #146, #148 → #149, #150 → #153 → #154).
+- Recommandation maintenue (quatorzième jour) : suspendre cette routine ou la réduire à un contrôle de
+  fusion.
+- Prochain livrable conseillé : après fusion, répétition de release sur `main`, puis tests montés et fuse3
+  dans le job CI desktop.
